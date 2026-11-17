@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ระบบหลังร้าน - ร้านซักผ้า</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--bad:#c62828;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--bad:#ff7b7b;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5;padding-top:env(safe-area-inset-top,0)}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+h1{font-size:18px;margin:0}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn{border-radius:8px;background:var(--pri);color:#fff;border:0}
+.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+.btn.bad{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.mut{color:var(--mut);font-size:13px}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--bd)}
+input{padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px;width:100%}
+.login{max-width:360px;margin:60px auto;display:grid;gap:10px}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+.acts input{width:120px}
+.err{color:var(--bad);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+// Fill these in from Supabase: Project Settings > API. Use the anon key only.
+var SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+var SUPABASE_ANON_KEY = "YOUR-ANON-KEY";
+
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+var LABEL = {pending_vendor:"ออเดอร์ใหม่",vendor_accepted:"รับแล้ว รอมอบหมายคนขับ",driver_assigned:"มอบหมายคนขับแล้ว",
+ picking_up:"กำลังไปรับผ้า",picked_up:"รับผ้าแล้ว กำลังมาร้าน",at_laundry:"ผ้าถึงร้าน รอชั่ง",
+ price_confirmation:"รอลูกค้ายืนยันราคา",washing:"กำลังซัก",ready:"ซักเสร็จ รอส่ง",
+ out_for_delivery:"กำลังนำส่ง",delivered:"ส่งแล้ว",completed:"ปิดออเดอร์",cancelled:"ลูกค้ายกเลิก",rejected:"ปฏิเสธแล้ว"};
+var ACTION = {pending_vendor:"รับออเดอร์",vendor_accepted:"มอบหมายคนขับแล้ว",driver_assigned:"ออกไปรับผ้า",
+ picking_up:"รับผ้าแล้ว",picked_up:"ผ้าถึงร้านแล้ว",washing:"ซักเสร็จแล้ว",ready:"ออกส่งผ้า",out_for_delivery:"ส่งถึงลูกค้าแล้ว"};
+var DONE = ["delivered","completed","cancelled","rejected"];
+var tab = "new", view = "orders", orders = [], payouts = [], bank = null, msg = "";
+
+function el(tag, props, kids){
+  var n = document.createElement(tag);
+  Object.keys(props || {}).forEach(function(k){
+    if (k === "class") n.className = props[k];
+    else if (k.indexOf("on") === 0) n.addEventListener(k.slice(2), props[k]);
+    else n.setAttribute(k, props[k]);
+  });
+  [].concat(kids || []).forEach(function(c){ n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  return n;
+}
+function baht(s){ return "฿" + (s/100).toLocaleString("th-TH", {maximumFractionDigits:2}); }
+function fmtTime(t){ return new Date(t).toLocaleString("th-TH", {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}); }
+function show(node){ var a = document.getElementById("app"); a.replaceChildren(node); }
+
+async function rpc(name, args){
+  msg = "";
+  var r = await sb.rpc(name, args);
+  if (r.error) msg = r.error.message;
+  await load();
+}
+
+function loginView(){
+  var email = el("input", {type:"email", placeholder:"อีเมล"});
+  var pass = el("input", {type:"password", placeholder:"รหัสผ่าน"});
+  var err = el("div", {class:"err"}, msg);
+  var go = el("button", {class:"btn", onclick: async function(){
+    var r = await sb.auth.signInWithPassword({email: email.value, password: pass.value});
+    if (r.error) { msg = r.error.message; render(); } else { msg = ""; start(); }
+  }}, "เข้าสู่ระบบ");
+  return el("div", {class:"login"}, [el("h1", {}, "ระบบหลังร้านซักผ้า"), email, pass, go, err]);
+}
+
+function orderCard(o){
+  var item = (o.order_items || [])[0] || {};
+  var unit = item.services && item.services.pricing_type === "per_kg" ? "กก." : "ชิ้น";
+  var price = o.final_price != null ? o.final_price : o.estimated_price;
+  var kids = [
+    el("div", {class:"row"}, [el("b", {}, "ออเดอร์ #" + o.id), el("span", {class:"badge"}, LABEL[o.status] || o.status)]),
+    el("div", {}, (item.services ? item.services.name : "") + " · ประมาณ " + item.est_qty + " " + unit +
+      (item.actual_qty ? " · ชั่งจริง " + item.actual_qty + " " + unit : "") + (o.is_express ? " · ด่วน" : "")),
+    el("div", {class:"mut"}, "รับผ้า: " + (o.pickup ? o.pickup.address_text : "-")),
+    el("div", {class:"mut"}, "นัดรับ " + fmtTime(o.pickup_slot_start) + " - " + fmtTime(o.pickup_slot_end)),
+    el("div", {}, (o.final_price != null ? "ยอดจริง " : "ยอดประมาณ ") + baht(price))
+  ];
+  var acts = el("div", {class:"acts"});
+  if (o.status === "at_laundry") {
+    var w = el("input", {type:"number", min:"0.1", step:"0.1", placeholder:"น้ำหนัก/จำนวน"});
+    acts.appendChild(w);
+    acts.appendChild(el("button", {class:"btn", onclick: function(){ rpc("vendor_record_weight", {p_order_id:o.id, p_actual_qty:parseFloat(w.value)}); }}, "บันทึกและส่งราคาให้ลูกค้า"));
+  } else if (ACTION[o.status]) {
+    acts.appendChild(el("button", {class:"btn", onclick: function(){ rpc("vendor_advance_order", {p_order_id:o.id}); }}, ACTION[o.status]));
+  }
+  if (o.status === "pending_vendor") {
+    acts.appendChild(el("button", {class:"btn bad", onclick: function(){ rpc("vendor_reject_order", {p_order_id:o.id}); }}, "ปฏิเสธ"));
+  }
+  if (acts.childNodes.length) kids.push(acts);
+  return el("div", {class:"card"}, kids);
+}
+
+function navBar(){
+  return el("div", {class:"tabs"}, [["orders","ออเดอร์"],["money","รายได้ / การจ่ายเงิน"]].map(function(x){
+    return el("button", {class:"tab" + (view === x[0] ? " on" : ""), onclick: function(){ view = x[0]; render(); }}, x[1]);
+  }));
+}
+
+function moneyView(){
+  var bn = el("input", {placeholder:"ธนาคาร", value: bank ? bank.bank_name : ""});
+  var an = el("input", {placeholder:"ชื่อบัญชี", value: bank ? bank.account_name : ""});
+  var no = el("input", {placeholder:"เลขบัญชี", value: bank ? bank.account_no : ""});
+  var save = el("button", {class:"btn", onclick: async function(){
+    var s = await sb.from("vendor_staff").select("vendor_id").limit(1);
+    if (!s.data || !s.data.length) { msg = "ไม่พบร้านที่ผูกกับบัญชีนี้"; render(); return; }
+    var r = await sb.from("vendor_bank_accounts").upsert({vendor_id:s.data[0].vendor_id, bank_name:bn.value, account_name:an.value, account_no:no.value, updated_at:new Date().toISOString()}, {onConflict:"vendor_id"});
+    msg = r.error ? r.error.message : "บันทึกบัญชีรับเงินแล้ว"; await load();
+  }}, "บันทึกบัญชีรับเงิน");
+  var list = payouts.length ? payouts.map(function(p){
+    return el("div", {class:"card"}, [
+      el("div", {class:"row"}, [el("b", {}, p.period_start + " ถึง " + p.period_end), el("span", {class:"badge"}, p.status === "paid" ? "โอนแล้ว" : "รอโอน")]),
+      el("div", {}, "ยอดโอนสุทธิ " + baht(p.net) + " (ยอดรวม " + baht(p.gross) + " หักค่าคอมมิชชัน " + baht(p.commission) + ")"),
+      el("div", {class:"mut"}, p.status === "paid" ? "โอนเมื่อ " + fmtTime(p.paid_at) + (p.transfer_ref ? " · อ้างอิง " + p.transfer_ref : "") : "แพลตฟอร์มจะโอนตามรอบ")
+    ]);
+  }) : [el("div", {class:"mut"}, "ยังไม่มีรอบจ่ายเงิน")];
+  return el("div", {}, [
+    el("div", {class:"bar"}, [el("h1", {}, "รายได้และการจ่ายเงิน"),
+      el("button", {class:"btn alt", onclick: async function(){ await sb.auth.signOut(); orders = []; render(); }}, "ออกจากระบบ")]),
+    navBar(),
+    el("div", {class:"card"}, [el("b", {}, "บัญชีรับเงิน"), el("div", {class:"acts"}, [bn, an, no, save]),
+      el("div", {class:"mut"}, "ข้อมูลนี้ใช้โอนเงินให้ร้านเท่านั้น มีเฉพาะร้านและแอดมินเห็น")]),
+    el("div", {class:"err"}, msg)
+  ].concat(list));
+}
+
+function mainView(){
+  if (view === "money") return moneyView();
+  return ordersView();
+}
+
+function ordersView(){
+  var groups = {
+    new: orders.filter(function(o){ return o.status === "pending_vendor"; }),
+    active: orders.filter(function(o){ return o.status !== "pending_vendor" && DONE.indexOf(o.status) < 0; }),
+    done: orders.filter(function(o){ return DONE.indexOf(o.status) >= 0; })
+  };
+  var names = {new:"ใหม่", active:"กำลังดำเนินการ", done:"เสร็จสิ้น"};
+  var tabs = el("div", {class:"tabs"}, Object.keys(names).map(function(k){
+    return el("button", {class:"tab" + (tab === k ? " on" : ""), onclick: function(){ tab = k; render(); }}, names[k] + " (" + groups[k].length + ")");
+  }));
+  var list = groups[tab].length ? groups[tab].map(orderCard) : [el("div", {class:"mut"}, "ไม่มีรายการ")];
+  return el("div", {}, [
+    el("div", {class:"bar"}, [el("h1", {}, "ออเดอร์ของร้าน"),
+      el("button", {class:"btn alt", onclick: async function(){ await sb.auth.signOut(); orders = []; render(); }}, "ออกจากระบบ")]),
+    navBar(), tabs, el("div", {class:"err"}, msg)
+  ].concat(list));
+}
+
+async function load(){
+  var r = await sb.from("orders").select(
+    "id,status,is_express,estimated_price,final_price,pickup_slot_start,pickup_slot_end,created_at," +
+    "pickup:addresses!pickup_address_id(address_text)," +
+    "order_items(est_qty,actual_qty,services(name,pricing_type))"
+  ).order("created_at", {ascending:false});
+  if (r.error) msg = r.error.message; else orders = r.data;
+  var pr = await sb.from("payouts").select("id,period_start,period_end,gross,commission,net,status,paid_at,transfer_ref").order("period_end", {ascending:false});
+  if (!pr.error) payouts = pr.data;
+  var bk = await sb.from("vendor_bank_accounts").select("*").limit(1);
+  bank = !bk.error && bk.data && bk.data.length ? bk.data[0] : null;
+  render();
+}
+
+async function render(){
+  var s = await sb.auth.getSession();
+  show(s.data.session ? mainView() : loginView());
+}
+
+async function start(){
+  await load();
+  sb.channel("orders-feed").on("postgres_changes", {event:"*", schema:"public", table:"orders"}, load).subscribe();
+  setInterval(function(){ sb.auth.getSession().then(function(s){ if (s.data.session) load(); }); }, 30000);
+}
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>แอดมิน - จ่ายเงินร้านซัก</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--bad:#c62828;--ok:#1e9e5a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--bad:#ff7b7b;--ok:#4cc68a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5;padding-top:env(safe-area-inset-top,0)}
+.wrap{max-width:900px;margin:0 auto;padding:16px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:18px 0 8px}
+.btn{border:0;background:var(--pri);color:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+.btn.bad{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.mut{color:var(--mut);font-size:13px}.err{color:var(--bad);font-size:14px}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--bd)}
+input{padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px}
+.login{max-width:360px;margin:60px auto;display:grid;gap:10px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+// Fill these in from Supabase: Project Settings > API. Use the anon key only.
+var SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+var SUPABASE_ANON_KEY = "YOUR-ANON-KEY";
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+var payouts = [], review = [], banks = {}, msg = "", from = "", to = "";
+
+function el(tag, props, kids){
+  var n = document.createElement(tag);
+  Object.keys(props || {}).forEach(function(k){
+    if (k === "class") n.className = props[k];
+    else if (k.indexOf("on") === 0) n.addEventListener(k.slice(2), props[k]);
+    else n.setAttribute(k, props[k]);
+  });
+  [].concat(kids || []).forEach(function(c){ n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  return n;
+}
+function baht(s){ return "฿" + (s/100).toLocaleString("th-TH", {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function fmtTime(t){ return new Date(t).toLocaleString("th-TH", {day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}); }
+function show(node){ document.getElementById("app").replaceChildren(node); }
+function csvCell(v){ return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }
+
+async function call(name, args){
+  var r = await sb.rpc(name, args);
+  msg = r.error ? r.error.message : "";
+  await load();
+  return r;
+}
+
+function loginView(){
+  var email = el("input", {type:"email", placeholder:"อีเมลแอดมิน"});
+  var pass = el("input", {type:"password", placeholder:"รหัสผ่าน"});
+  return el("div", {class:"login"}, [el("h1", {}, "แอดมินแพลตฟอร์ม"), email, pass,
+    el("button", {class:"btn", onclick: async function(){
+      var r = await sb.auth.signInWithPassword({email: email.value, password: pass.value});
+      if (r.error) { msg = r.error.message; render(); } else { msg = ""; load(); }
+    }}, "เข้าสู่ระบบ"), el("div", {class:"err"}, msg)]);
+}
+
+function exportCsv(){
+  var rows = payouts.filter(function(p){ return p.status !== "paid"; });
+  var lines = [["payout_id","vendor","bank","account_name","account_no","net_baht"].map(csvCell).join(",")];
+  rows.forEach(function(p){
+    var b = banks[p.vendor_id] || {};
+    lines.push([p.id, p.vendors ? p.vendors.name : p.vendor_id, b.bank_name, b.account_name, b.account_no, (p.net/100).toFixed(2)].map(csvCell).join(","));
+  });
+  var a = el("a", {href: URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], {type:"text/csv;charset=utf-8"})), download:"payouts-pending.csv"});
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function mainView(){
+  var f = el("input", {type:"date", value: from}), t = el("input", {type:"date", value: to});
+  var run = el("button", {class:"btn", onclick: async function(){
+    from = f.value; to = t.value;
+    if (!from || !to) { msg = "เลือกวันที่เริ่มและสิ้นสุด"; render(); return; }
+    var r = await call("create_payout_run", {p_start: from, p_end: to});
+    if (!r.error) msg = r.data.length ? "สร้างรอบจ่ายแล้ว " + r.data.length + " ร้าน" : "ไม่มีออเดอร์ที่เข้าเกณฑ์ในช่วงนี้";
+    render();
+  }}, "สร้างรอบจ่ายเงิน");
+
+  var plist = payouts.length ? payouts.map(function(p){
+    var b = banks[p.vendor_id];
+    var acts = el("div", {class:"acts"});
+    if (p.status !== "paid") {
+      acts.appendChild(el("button", {class:"btn", onclick: function(){
+        var ref = prompt("เลขอ้างอิงการโอน (ถ้ามี) หลังโอนเงินแล้ว");
+        if (ref !== null) call("admin_mark_payout_paid", {p_payout_id: p.id, p_transfer_ref: ref});
+      }}, "บันทึกว่าโอนแล้ว"));
+      acts.appendChild(el("button", {class:"btn bad", onclick: function(){
+        if (confirm("ยกเลิกรอบจ่ายนี้? ออเดอร์จะกลับไปรอรอบถัดไป")) call("admin_cancel_payout", {p_payout_id: p.id});
+      }}, "ยกเลิก"));
+    }
+    return el("div", {class:"card"}, [
+      el("div", {class:"row"}, [el("b", {}, (p.vendors ? p.vendors.name : "ร้าน " + p.vendor_id)),
+        el("span", {class:"badge"}, p.status === "paid" ? "โอนแล้ว" : "รอโอน")]),
+      el("div", {}, p.period_start + " ถึง " + p.period_end + " · โอนสุทธิ " + baht(p.net) + " (รวม " + baht(p.gross) + " คอมมิชชัน " + baht(p.commission) + ")"),
+      el("div", {class:"mut"}, b ? "บัญชี: " + b.bank_name + " " + b.account_no + " (" + b.account_name + ")" : "ร้านยังไม่ได้กรอกบัญชีรับเงิน"),
+      p.status === "paid" ? el("div", {class:"mut"}, "โอนเมื่อ " + fmtTime(p.paid_at) + (p.transfer_ref ? " · อ้างอิง " + p.transfer_ref : "")) : acts
+    ]);
+  }) : [el("div", {class:"mut"}, "ยังไม่มีรอบจ่ายเงิน")];
+
+  var rlist = review.length ? review.map(function(r){
+    return el("div", {class:"card"}, [
+      el("b", {}, "ออเดอร์ #" + r.order_id + " · รับเงิน " + baht(r.amount)),
+      el("div", {class:"mut"}, "สถานะออเดอร์: " + r.order_status + " · ยอดจริงในระบบ: " + (r.final_price == null ? "-" : baht(r.final_price)) + " · Stripe: " + r.provider_ref),
+      el("div", {class:"mut"}, "ต้องตรวจสอบและคืนเงินหรือแก้สถานะด้วยมือ")
+    ]);
+  }) : [el("div", {class:"mut"}, "ไม่มีรายการค้างตรวจ")];
+
+  return el("div", {}, [
+    el("div", {class:"bar"}, [el("h1", {}, "แอดมิน: จ่ายเงินร้านซัก"),
+      el("button", {class:"btn alt", onclick: async function(){ await sb.auth.signOut(); render(); }}, "ออกจากระบบ")]),
+    el("div", {class:"card"}, [el("b", {}, "สร้างรอบจ่ายเงิน"),
+      el("div", {class:"mut"}, "รวมออเดอร์ที่ชำระแล้วและปิดแล้วในช่วงวันที่นี้ (ตามเวลาไทย) ที่ยังไม่เคยจ่ายให้ร้าน ออเดอร์ที่มีเคลมค้างอยู่จะถูกกันไว้"),
+      el("div", {class:"acts"}, [f, t, run])]),
+    el("div", {class:"err"}, msg),
+    el("div", {class:"row"}, [el("h2", {}, "รอบจ่ายเงิน"), el("button", {class:"btn alt", onclick: exportCsv}, "ดาวน์โหลด CSV รายการรอโอน")])
+  ].concat(plist).concat([el("h2", {}, "รายการชำระเงินที่ต้องตรวจสอบ")]).concat(rlist));
+}
+
+async function load(){
+  var p = await sb.from("payouts").select("id,vendor_id,period_start,period_end,gross,commission,net,status,paid_at,transfer_ref,vendors(name)").order("created_at", {ascending:false});
+  if (p.error) msg = p.error.message; else payouts = p.data;
+  var b = await sb.from("vendor_bank_accounts").select("*");
+  banks = {}; if (!b.error) b.data.forEach(function(x){ banks[x.vendor_id] = x; });
+  var r = await sb.rpc("admin_payments_needing_review");
+  review = r.error ? [] : r.data;
+  render();
+}
+async function render(){
+  var s = await sb.auth.getSession();
+  show(s.data.session ? mainView() : loginView());
+}
+load();
+</script>
+</body>
+</html>

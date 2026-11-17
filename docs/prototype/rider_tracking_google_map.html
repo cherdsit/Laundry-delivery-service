@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ติดตามไรเดอร์ด้วย Google Maps</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--bad:#c62828;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--bad:#ff7b7b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5}
+.wrap{max-width:820px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tab,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:8px}
+#map{height:min(60vh,460px);border-radius:10px;background:var(--bd)}
+.info{margin-top:10px;font-weight:600}.mut{color:var(--mut);font-size:13px;font-weight:400}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+select{padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+.err{color:var(--bad);font-size:14px;margin-top:8px}
+code{background:var(--bg);padding:1px 5px;border-radius:4px}
+.pin{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>ติดตามไรเดอร์บน Google Maps</h1>
+<div id="setup" class="card" hidden>
+ <b>ต้องใส่ Google Maps API key ก่อน</b>
+ <ol class="mut">
+  <li>สร้างโปรเจกต์ใน Google Cloud Console และเปิดใช้ <code>Maps JavaScript API</code> กับ <code>Routes API</code></li>
+  <li>เปิดบัญชีเรียกเก็บเงิน (billing) ตามที่ Google กำหนด และตรวจอัตราค่าบริการปัจจุบันกับ Google</li>
+  <li>สร้าง API key แล้วจำกัดสิทธิ์ให้ใช้ได้เฉพาะโดเมนของคุณ (HTTP referrers) และเฉพาะ API สองตัวนี้</li>
+  <li>ใส่ key ที่ <code>CONFIG.API_KEY</code> ด้านล่างในไฟล์นี้ แล้วเปิดไฟล์ผ่านเว็บเซิร์ฟเวอร์ (เช่น <code>npx serve</code>) ไม่ใช่เปิดเป็นไฟล์ตรง ๆ</li>
+ </ol>
+</div>
+<div class="card" id="main" hidden>
+ <div class="tabs" id="legs"></div>
+ <div id="map" role="application" aria-label="แผนที่ติดตามไรเดอร์"></div>
+ <div class="info" id="info">กำลังโหลดแผนที่...</div>
+ <div class="row">
+  <button class="btn" id="play">▶ เริ่มจำลอง</button>
+  <label class="mut">ความเร็วจำลอง <select id="spd"><option value="1">เท่าจริง</option><option value="20" selected>x20</option><option value="60">x60</option></select></label>
+ </div>
+ <div class="err" id="err"></div>
+ <div class="mut" style="margin-top:8px" id="src"></div>
+</div>
+</div>
+<script>
+// ===== ตั้งค่า =====
+var CONFIG = {
+  API_KEY: "YOUR_GOOGLE_MAPS_API_KEY",   // ใส่ key ของคุณ ห้ามใช้ key ที่ไม่จำกัดโดเมน
+  MAP_ID: "DEMO_MAP_ID",                  // ใช้ Map ID ของคุณเองเมื่อขึ้นระบบจริง (DEMO_MAP_ID ใช้ทดสอบ)
+  SHOP: { lat: 13.7563, lng: 100.5018 },  // พิกัดร้าน (ตัวอย่าง)
+  HOME: { lat: 13.7383, lng: 100.5018 },  // พิกัดบ้านลูกค้า (ตัวอย่าง)
+  RIDER_KMH: 25                           // ความเร็วไรเดอร์ที่ใช้คำนวณเวลา (ค่าประมาณ)
+};
+var LEGS = {
+  pick:    { label: "ไปรับผ้า",   from: "SHOP", to: "HOME", color: "#4285f4" },
+  back:    { label: "ไปร้านซัก",  from: "HOME", to: "SHOP", color: "#fb8c00" },
+  deliver: { label: "ส่งกลับ",    from: "SHOP", to: "HOME", color: "#34a853" }
+};
+var G = {}, S = { leg: "pick", playing: false, dist: 0, path: [], cum: [], total: 0, last: 0, raf: 0 };
+var $ = function (id) { return document.getElementById(id); };
+
+function showError(m) { $("err").textContent = m || ""; }
+function norm(p) { return { lat: typeof p.lat === "function" ? p.lat() : p.lat, lng: typeof p.lng === "function" ? p.lng() : p.lng }; }
+function pill(emoji, bg) { var d = document.createElement("div"); d.className = "pin"; d.style.background = bg; d.textContent = emoji; return d; }
+function clock(min) { return new Date(Date.now() + min * 60000).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }); }
+
+function loadMaps() {
+  return new Promise(function (resolve, reject) {
+    if (window.google && google.maps && google.maps.importLibrary) { resolve(); return; }
+    window.__gmReady = resolve;
+    var s = document.createElement("script");
+    s.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(CONFIG.API_KEY) + "&v=weekly&loading=async&callback=__gmReady";
+    s.async = true;
+    s.onerror = function () { reject(new Error("โหลด Google Maps ไม่สำเร็จ ตรวจอินเทอร์เน็ตและ API key")); };
+    document.head.appendChild(s);
+  });
+}
+// Google เรียกฟังก์ชันนี้เมื่อ API key ใช้ไม่ได้ (key ผิด โดเมนไม่ตรง ยังไม่เปิด billing ฯลฯ)
+window.gm_authFailure = function () { showError("Google Maps ปฏิเสธ API key นี้ ตรวจว่าเปิดใช้ API ถูกตัว ตั้งโดเมนถูกต้อง และเปิด billing แล้ว"); };
+
+async function init() {
+  var maps = await google.maps.importLibrary("maps");
+  var marker = await google.maps.importLibrary("marker");
+  var routes = await google.maps.importLibrary("routes");
+  var core = await google.maps.importLibrary("core");
+  var geo = await google.maps.importLibrary("geometry");
+  G.Map = maps.Map; G.Polyline = maps.Polyline; G.Marker = marker.AdvancedMarkerElement;
+  G.Route = routes.Route; G.LatLng = core.LatLng; G.Bounds = core.LatLngBounds; G.spherical = geo.spherical;
+
+  G.map = new G.Map($("map"), { center: CONFIG.SHOP, zoom: 14, mapId: CONFIG.MAP_ID, mapTypeControl: false, streetViewControl: false });
+  G.shop = new G.Marker({ map: G.map, position: CONFIG.SHOP, content: pill("🏪", "#4285f4"), title: "ร้านซัก" });
+  G.home = new G.Marker({ map: G.map, position: CONFIG.HOME, content: pill("🏠", "#ea4335"), title: "บ้านลูกค้า" });
+  G.rider = new G.Marker({ map: G.map, position: CONFIG.SHOP, content: pill("🛵", "#ffffff"), title: "ไรเดอร์", zIndex: 10 });
+  G.base = new G.Polyline({ map: G.map, path: [], strokeColor: "#4285f4", strokeOpacity: 0.35, strokeWeight: 6 });
+  G.done = new G.Polyline({ map: G.map, path: [], strokeColor: "#4285f4", strokeOpacity: 1, strokeWeight: 6 });
+
+  $("legs").innerHTML = "";
+  Object.keys(LEGS).forEach(function (k) {
+    var b = document.createElement("button"); b.className = "tab"; b.id = "leg-" + k; b.textContent = LEGS[k].label;
+    b.onclick = function () { selectLeg(k); }; $("legs").appendChild(b);
+  });
+  $("play").onclick = togglePlay;
+  await selectLeg("pick");
+}
+
+// ขอเส้นทางถนนจริงจาก Routes API; ถ้าไม่สำเร็จจะใช้เส้นตรงแทนและบอกผู้ใช้
+async function getPath(a, b) {
+  try {
+    var res = await G.Route.computeRoutes({ origin: a, destination: b, travelMode: "DRIVING", fields: ["path"] });
+    var r = res && res.routes && res.routes[0];
+    if (r && r.path && r.path.length > 1) return { path: r.path.map(norm), source: "google" };
+  } catch (e) { console.warn("computeRoutes failed", e); }
+  return { path: [a, b], source: "straight" };
+}
+
+async function selectLeg(k) {
+  S.leg = k; stop();
+  Object.keys(LEGS).forEach(function (x) { $("leg-" + x).classList.toggle("on", x === k); });
+  var L = LEGS[k], r = await getPath(CONFIG[L.from], CONFIG[L.to]);
+  S.path = r.path; S.cum = [0];
+  for (var i = 1; i < S.path.length; i++) {
+    S.cum.push(S.cum[i - 1] + G.spherical.computeDistanceBetween(new G.LatLng(S.path[i - 1].lat, S.path[i - 1].lng), new G.LatLng(S.path[i].lat, S.path[i].lng)));
+  }
+  S.total = S.cum[S.cum.length - 1]; S.dist = 0;
+  G.base.setOptions({ strokeColor: L.color }); G.done.setOptions({ strokeColor: L.color });
+  G.base.setPath(S.path);
+  var bb = new G.Bounds(); S.path.forEach(function (p) { bb.extend(p); }); G.map.fitBounds(bb, 60);
+  $("src").textContent = r.source === "google" ? "เส้นทางจาก Google Routes API" : "ใช้เส้นตรงแทน เพราะขอเส้นทางจาก Google ไม่สำเร็จ (ตรวจว่าเปิด Routes API และ billing แล้ว)";
+  update();
+}
+
+function posAt(d) {
+  d = Math.max(0, Math.min(S.total, d));
+  var i = 1; while (i < S.cum.length - 1 && S.cum[i] < d) i++;
+  var seg = S.cum[i] - S.cum[i - 1], u = seg ? (d - S.cum[i - 1]) / seg : 0, a = S.path[i - 1], b = S.path[i];
+  return { lat: a.lat + (b.lat - a.lat) * u, lng: a.lng + (b.lng - a.lng) * u, i: i };
+}
+
+// เรียกฟังก์ชันนี้ด้วยพิกัด GPS จริงของไรเดอร์ (เช่น จาก Supabase Realtime ตาราง drivers.current_lat/current_lng)
+window.updateRiderPosition = function (lat, lng) { if (G.rider) G.rider.position = { lat: lat, lng: lng }; };
+
+function update() {
+  var p = posAt(S.dist); G.rider.position = { lat: p.lat, lng: p.lng };
+  var covered = S.path.slice(0, p.i); covered.push({ lat: p.lat, lng: p.lng }); G.done.setPath(covered);
+  var leftKm = (S.total - S.dist) / 1000, min = leftKm / CONFIG.RIDER_KMH * 60;
+  $("info").innerHTML = LEGS[S.leg].label + " · เหลือ " + leftKm.toFixed(1) + " กม. · " + (leftKm <= 0.01 ? "ถึงแล้ว" : "ถึงใน ~" + Math.max(1, Math.ceil(min)) + " นาที (" + clock(min) + ")") + '<div class="mut">ความเร็วไรเดอร์ที่ใช้คำนวณ ' + CONFIG.RIDER_KMH + ' กม./ชม. (ค่าประมาณ ไม่รวมการจราจร)</div>';
+}
+
+function frame(t) {
+  if (!S.playing) return;
+  var dt = t - S.last; S.last = t;
+  S.dist += CONFIG.RIDER_KMH / 3.6 * (dt / 1000) * Number($("spd").value);
+  if (S.dist >= S.total) { S.dist = S.total; update(); stop(); return; }
+  update(); S.raf = requestAnimationFrame(frame);
+}
+function togglePlay() {
+  if (S.playing) { stop(); return; }
+  if (S.dist >= S.total) S.dist = 0;
+  S.playing = true; $("play").textContent = "⏸ หยุด"; S.last = performance.now(); S.raf = requestAnimationFrame(frame);
+}
+function stop() { S.playing = false; cancelAnimationFrame(S.raf); if ($("play")) $("play").textContent = "▶ เริ่มจำลอง"; }
+
+(async function start() {
+  if (!CONFIG.API_KEY || CONFIG.API_KEY.indexOf("YOUR_") === 0) { $("setup").hidden = false; return; }
+  $("main").hidden = false;
+  try { await loadMaps(); await init(); } catch (e) { showError(e.message || String(e)); $("info").textContent = "โหลดแผนที่ไม่สำเร็จ"; }
+})();
+</script>
+</body>
+</html>

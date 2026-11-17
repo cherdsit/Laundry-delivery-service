@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ต้นแบบแพลตฟอร์มรับส่งซักผ้า</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--ok:#1e9e5a;--warn:#c77700;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--ok:#4cc68a;--warn:#f0b050;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--ok:#4cc68a;--warn:#f0b050;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tab{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.mut{color:var(--mut);font-size:13px}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-size:14px}
+.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+select,input[type=number]{width:100%;padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px}
+.shop{border:1px solid var(--bd);border-radius:10px;padding:10px;margin:6px 0;cursor:pointer}
+.shop.on{border-color:var(--pri);outline:2px solid var(--pri)}
+.tl{list-style:none;margin:10px 0 0;padding:0}
+.tl li{display:flex;gap:10px;font-size:14px;padding:3px 0;color:var(--mut);align-items:baseline;flex-wrap:wrap}
+.tl li:before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--bd);flex:none;align-self:center}
+.tl li.done{color:var(--tx)}.tl li.done:before{background:var(--ok);border-color:var(--ok)}
+.tl li.cur{color:var(--pri);font-weight:600}.tl li.cur:before{border-color:var(--pri);background:var(--pri)}
+.tl .tag{font-size:11px;color:var(--mut);font-weight:400}.tl .tm{font-size:11px;color:var(--mut);font-weight:400;margin-left:auto;font-variant-numeric:tabular-nums}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--bd)}
+.tot{display:flex;justify-content:space-between;font-size:14px;padding:2px 0}
+.tot.b{font-weight:700;font-size:16px;border-top:1px solid var(--bd);margin-top:6px;padding-top:8px}
+.empty{color:var(--mut);text-align:center;padding:24px 0;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{font-size:22px;font-weight:700}
+.ds{filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
+.scene{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--bd);margin-top:10px}
+.cap{margin:6px 2px 0;font-size:14px}
+:root{--s1:#bfe3ff;--s2:#dff1ff;--wall:#e8f1ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--s1:#1c2a45;--s2:#243556;--wall:#2a3347}}
+:root[data-theme="dark"]{--s1:#1c2a45;--s2:#243556;--wall:#2a3347}
+.sky{fill:var(--s1)}.sky2{fill:var(--s2)}.wall{fill:var(--wall)}
+.sun{fill:#ffd54a}.cloud{fill:#fff;opacity:.9;animation:drift 12s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translateX(40px)}}
+.wheel,.drum,.conf,.pop,.ring,.wave{transform-box:fill-box;transform-origin:center}
+.wheel{animation:spin .6s linear infinite}.drum{animation:spin 1.4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.go{animation:go var(--dur,3s) ease-in-out infinite}@keyframes go{from{transform:translateX(0)}to{transform:translateX(170px)}}
+.idle,.bob{animation:bob 1.2s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-3px)}}
+.dash{stroke-dasharray:7 7;animation:dash 1s linear infinite}@keyframes dash{to{stroke-dashoffset:-28}}
+.pop{animation:pop .6s cubic-bezier(.2,1.6,.4,1) both}@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+.blink{animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:.2}}
+.ring{animation:ring 1.8s ease-out infinite;fill:none;stroke:#2f6fed;stroke-width:3}
+@keyframes ring{from{transform:scale(.2);opacity:.9}to{transform:scale(1);opacity:0}}
+.wave{transform-origin:0% 100%;animation:wave .6s ease-in-out infinite alternate}
+@keyframes wave{from{transform:rotate(-15deg)}to{transform:rotate(25deg)}}
+.bub{fill:#fff;opacity:0;animation:rise 2s ease-in infinite}@keyframes rise{0%{opacity:.9;transform:translateY(0)}100%{opacity:0;transform:translateY(-40px)}}
+.tw{animation:tw 1.2s ease-in-out infinite}@keyframes tw{0%,100%{opacity:.15}50%{opacity:1}}
+.conf{animation:fall 2.4s linear infinite}@keyframes fall{from{transform:translateY(0) rotate(0)}to{transform:translateY(215px) rotate(360deg)}}
+.flash{animation:flash 1.6s infinite}@keyframes flash{0%,80%,100%{opacity:0}85%{opacity:.95}}
+.spd line{stroke:#fff;stroke-width:2;stroke-linecap:round;opacity:.8;animation:blink .4s steps(2) infinite}
+:root{--mapbg:#f2efe9;--mapblk:#e9e5dc;--road:#fff;--rdc:#dadce0;--park:#cfe8c8;--water:#aadaff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--mapbg:#242f3e;--mapblk:#2b3646;--road:#38414e;--rdc:#212a37;--park:#263c3f;--water:#17263c}}
+:root[data-theme="dark"]{--mapbg:#242f3e;--mapblk:#2b3646;--road:#38414e;--rdc:#212a37;--park:#263c3f;--water:#17263c}
+.mapbg{fill:var(--mapbg)}.mapblk{fill:var(--mapblk)}.mappark{fill:var(--park)}.mapwater{fill:var(--water)}.rd{stroke:var(--road)}.rdc{stroke:var(--rdc)}
+.stp{display:flex;gap:8px;align-items:center;margin-top:14px}.stp .sn{width:22px;height:22px;border-radius:50%;background:var(--pri);color:#fff;font-size:13px;display:inline-flex;align-items:center;justify-content:center}.stp.lock .sn{background:var(--bd);color:var(--mut)}.stp.lock b{color:var(--mut)}.lockmsg{margin:4px 0 0 30px}
+.gm{color:var(--pri);font-size:13px;font-weight:600;text-decoration:none}
+.live{margin-top:8px;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--card)}
+.live svg{display:block;width:100%;height:auto}
+.liveline{padding:8px 10px;font-size:14px;font-weight:600}
+.wash{padding:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--bd);color:var(--mut)}
+.chip.done{color:var(--ok);border-color:var(--ok)}.chip.cur{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:600}
+.bar{height:8px;background:var(--bd);border-radius:6px;overflow:hidden;margin:6px 0}
+.bar>i{display:block;height:100%;background:var(--pri)}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin-top:4px}
+.mc{border:1px solid var(--bd);border-radius:12px;padding:8px;text-align:center;background:var(--card);display:flex;flex-direction:column;align-items:center;gap:2px}
+.mc[data-sel="1"]{cursor:pointer}
+.mc.on{border-color:var(--pri);outline:2px solid var(--pri)}
+.mc.dis{opacity:.5;cursor:not-allowed}
+.mc .drum{animation:none}.mc.run .drum{animation:spin 1.4s linear infinite}
+.chip2{font-size:12px;padding:2px 8px;border-radius:999px;font-weight:600;display:inline-block}
+.st-free{background:rgba(46,204,113,.2);color:var(--ok)}.st-running{background:rgba(240,176,80,.24);color:var(--warn)}.st-reserved{background:rgba(26,115,232,.2);color:var(--pri)}.st-maint{background:rgba(198,40,40,.2);color:#e57373}
+.mprice{font-weight:700;font-size:15px;color:var(--pri)}
+.warn{color:var(--warn);font-size:13px;margin-top:6px}
+:root{--b1:#e4ddd0;--b2:#d9dee6;--b3:#ead9c9;--tree:#86c585}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--b1:#323f52;--b2:#364560;--b3:#2d3a4c;--tree:#2f5d45}}
+:root[data-theme="dark"]{--b1:#323f52;--b2:#364560;--b3:#2d3a4c;--tree:#2f5d45}
+.b1{fill:var(--b1)}.b2{fill:var(--b2)}.b3{fill:var(--b3)}.tree{fill:var(--tree)}
+.rg{transition:transform .2s linear}
+.cover{border-radius:14px;overflow:hidden;border:1px solid var(--bd);margin-bottom:12px;background:var(--card)}.cover svg{display:block;width:100%;height:auto}.cchips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px}.cc{font-size:13px;background:var(--bg);border:1px solid var(--bd);border-radius:999px;padding:3px 10px}
+.sbanner{padding:10px 12px 4px}.sbanner .t{display:flex;gap:10px;align-items:center}.sbanner .ico{font-size:24px}
+@media (prefers-reduced-motion:reduce){.scene *{animation:none!important}}
+.rcard{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:13px;margin-top:6px}
+.qrbox{display:flex;gap:12px;align-items:center;margin-top:10px;padding:10px;border:1px dashed var(--bd);border-radius:10px}
+.qrbox svg{background:#fff;border-radius:6px;padding:4px;flex:none}
+.speed{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.autotag{font-size:12px;color:var(--ok)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>ต้นแบบแพลตฟอร์มรับส่งซักผ้า</h1>
+<div class="sub">โหมดทดสอบ: ทุกอย่างจำลองในหน้านี้ ไม่มีการเก็บเงินจริง กด "เรียกรับผ้า + เล่นอัตโนมัติ" เพื่อดูครบทุกสถานะ เลือกบริการ → ขนาด → ราคา → เครื่องที่ว่าง แล้วจอง ระบบจะเรียกไรเดอร์ประจำร้านไปรับผ้า เวลาทั้งหมดเป็นเวลาจำลอง (ย่อส่วนให้เร็วขึ้น)</div>
+<div class="tabs" id="tabs"></div>
+<div id="view"></div>
+</div>
+<script>
+var SHOP={name:"ตรงกมล ซัก-อบ-รีด",dist:2.0,rating:4.8,lat:13.7563,lng:100.5018,hlat:13.7383,hlng:100.5018};
+var MACH=[{id:"M1",n:1,cap:27},{id:"M2",n:2,cap:27},{id:"M3",n:3,cap:17},{id:"M4",n:4,cap:17},{id:"M5",n:5,cap:17},{id:"M6",n:6,cap:17}];
+var SVCN={washdry:"ซัก-อบ (ในเครื่องเดียว)",dry:"อบอย่างเดียว"};
+var PRICE={washdry:{27:[120,140,160],17:[100,120,140]},dry:{27:[30,50,70],17:[20,40,60]}};
+// ระยะเวลาเครื่อง (นาที) ของแต่ละราคา: ค่าตั้งต้นเป็นตัวเลขสมมติ แก้ได้ที่นี่ที่เดียว
+var DURTIME={washdry:[60,90,120],dry:[30,45,60]};
+function runMin(o){return DURTIME[o.svc][o.tier]}
+var FLOW=[
+ ["booked","จองเครื่องแล้ว กำลังเรียกไรเดอร์","driver","ไรเดอร์กดรับงาน"],
+ ["driver_assigned","ไรเดอร์ของร้านรับงานแล้ว","driver","ไรเดอร์ออกไปรับผ้า"],
+ ["picking_up","ไรเดอร์กำลังไปรับผ้า","driver","รับผ้าแล้ว (ถ่ายรูป)"],
+ ["picked_up","รับผ้าแล้ว กำลังไปร้านซัก","staff","ผ้าถึงร้านแล้ว"],
+ ["loading","ใส่ผ้าลงเครื่องที่จอง","staff","เริ่มเครื่องซัก"],
+ ["washing","เครื่องกำลังทำงาน","staff","เครื่องทำงานเสร็จแล้ว"],
+ ["ready","เสร็จแล้ว รอไรเดอร์ส่งกลับ","driver","ไรเดอร์ออกส่งผ้า"],
+ ["out_for_delivery","กำลังนำส่งกลับ","driver","ส่งถึงลูกค้า"],
+ ["delivered","ส่งถึงลูกค้าแล้ว รอชำระเงิน","customer","จำลองสแกนจ่าย (ไม่เสียเงินจริง)"],
+ ["completed","ชำระเงิน (จำลอง) และปิดออเดอร์",null,null]];
+var ACTOR={staff:"พนักงานร้าน",driver:"ไรเดอร์ของร้าน",customer:"ลูกค้า"};
+var RIDER_TXT={booked:"กำลังเรียกไรเดอร์",driver_assigned:"รับงานแล้ว กำลังออกจากร้าน",picking_up:"กำลังไปรับผ้า",picked_up:"รับผ้าแล้ว กำลังไปร้านซัก",loading:"ส่งผ้าถึงร้านแล้ว รอที่ร้าน",washing:"รอที่ร้าน",ready:"กำลังไปรับผ้าที่ร้านเพื่อส่งกลับ",out_for_delivery:"กำลังนำส่ง",delivered:"ส่งถึงมือลูกค้าแล้ว",completed:"งานเสร็จสิ้น"};
+var DELIVERY_FEE=40,MINSTEP=1500;
+var role="customer",orders=[],nextId=1001,draft={svc:null,size:null,tier:null,qty:5,machine:null,msg:""};
+var speed=300,timer=null;
+function idx(s){for(var i=0;i<FLOW.length;i++)if(FLOW[i][0]===s)return i;return 0}
+function shop(){return SHOP}
+function unitPrice(sh,svc){return svc.u==="kg"?sh.kg:sh.item}
+function calc(o){var base=orderPrice(o);return {base:base,total:base+DELIVERY_FEE}}
+function orderPrice(o){var cap=o.machine?machById(o.machine).cap:o.size;return PRICE[o.svc][cap][o.tier]}
+function mPrice(m){return PRICE[draft.svc][m.cap][draft.tier]}
+function money(n){return "฿"+n.toLocaleString("th-TH")}
+function est(o){return calc(o,o.qty)}
+function fin(o){return calc(o,o.actual||o.qty)}
+function clock(t){return new Date(t).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit",second:"2-digit"})}
+function stepOrder(o){var i=idx(o.status);if(i>=FLOW.length-1)return;
+ o.status=FLOW[i+1][0];o.t.push(Date.now());
+ var m=machById(o.machine);
+ if(o.status==="loading"&&m)o.waitMin=Math.max(0,Math.ceil(((m.busyUntil||0)-Date.now())/speed));
+ if(o.status==="washing"&&m)m.busyUntil=null;
+ if(o.status==="ready"&&m&&m.orderId===o.id)m.orderId=null}
+function advance(id){var o=orders.filter(function(x){return x.id===id})[0];stepOrder(o);render()}
+function place(auto){var q=+draft.qty||1,m=draft.machine?machById(draft.machine):null;
+ if(!draft.svc||!draft.size||draft.tier===null){draft.msg="กรุณาเลือกประเภท ขนาด และราคาให้ครบก่อน";render();return}
+ if(!m||!canPick(m)){draft.msg=m?whyNot(m):"กรุณาเลือกเครื่องซักก่อนจอง";render();return}
+ var o={id:nextId++,svc:draft.svc,tier:draft.tier,qty:q,express:false,status:"booked",t:[Date.now()],simStart:Date.now(),actual:null,auto:!!auto,machine:m.id,waitMin:0};
+ orders.unshift(o);m.orderId=o.id;draft.machine=null;draft.msg="";render()}
+function toggleAuto(id){var o=orders.filter(function(x){return x.id===id})[0];o.auto=!o.auto;render()}
+function setSpeed(ms){speed=ms;render()}
+function byId(id){return orders.filter(function(x){return x.id===id})[0]}
+function stepProgress(o){if(o.status==="completed")return 1;var D=DURS(o)[o.status],d=Math.max(MINSTEP,D*speed);return Math.min(1,(Date.now()-o.t[o.t.length-1])/d)}
+function tick(){var changed=false;
+ orders.forEach(function(o){if(o.auto&&idx(o.status)<FLOW.length-1&&stepProgress(o)>=1){stepOrder(o);if(idx(o.status)>=FLOW.length-1)o.auto=false;changed=true}});
+ if(changed)render();else liveRefresh()}
+function startTimer(){if(timer)clearInterval(timer);timer=setInterval(tick,200)}
+function setRole(r){role=r;render()}
+function tabs(){var R=[["customer","ลูกค้า"],["staff","พนักงานร้าน"],["driver","ไรเดอร์ประจำร้าน"],["admin","เจ้าของร้าน"]];
+ document.getElementById("tabs").innerHTML=R.map(function(r){return '<button class="tab'+(role===r[0]?' on':'')+'" onclick="setRole(\''+r[0]+'\')">'+r[1]+'</button>'}).join("")}
+function timeline(o){var c=idx(o.status);
+ return '<ul class="tl">'+FLOW.map(function(f,i){
+  var by=i===0?"ลูกค้า":ACTOR[FLOW[i-1][2]];
+  var meta=i<=c?'<span class="tag">โดย '+by+'</span><span class="tm" title="เวลาจำลอง">'+simClock(o,cum(o,i))+'</span>':'';
+  return '<li class="'+(i<c?'done':i===c?'cur':'')+'"><span>'+f[1]+'</span>'+meta+'</li>'}).join("")+'</ul>'}
+var DESC={booked:"จองเครื่องซักแล้ว ระบบกำลังเรียกไรเดอร์ของร้านไปรับผ้า",driver_assigned:"ไรเดอร์ของร้านรับงานแล้ว กำลังเตรียมออกเดินทาง",picking_up:"ไรเดอร์กำลังขับไปที่บ้านคุณเพื่อรับผ้า",picked_up:"ไรเดอร์ถ่ายรูปผ้าไว้เป็นหลักฐาน แล้วนำผ้าไปร้านซัก",loading:"พนักงานกำลังใส่ผ้าลงเครื่องที่คุณจองไว้",washing:"เครื่องกำลังทำงานให้ผ้าของคุณ (ซักและอบแห้งในเครื่องเดียว)",ready:"ซักเสร็จ พับเรียบร้อย รอไรเดอร์มารับกลับ",out_for_delivery:"ไรเดอร์กำลังนำผ้าสะอาดกลับไปส่งที่บ้าน",delivered:"ส่งถึงมือแล้ว สแกนจ่ายผ่าน PromptPay (จำลอง)",completed:"ชำระเงินเรียบร้อย ขอบคุณที่ใช้บริการ"};
+function T(x,y,t,sz,f,w){return '<text x="'+x+'" y="'+y+'" font-size="'+sz+'" fill="'+(f||'#222')+'" font-weight="'+(w||600)+'" text-anchor="middle">'+t+'</text>'}
+function defs(){var g=function(id,a,b,v){return '<linearGradient id="'+id+'" x1="0" y1="0" x2="'+(v?0:1)+'" y2="'+(v?1:0)+'"><stop offset="0" stop-color="'+a+'"/><stop offset="1" stop-color="'+b+'"/></linearGradient>'};
+ return '<defs><linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--s1)"/><stop offset="1" style="stop-color:var(--s2)"/></linearGradient>'+
+ '<radialGradient id="gSun"><stop offset="0" stop-color="#fff6c2"/><stop offset=".35" stop-color="#ffe066" stop-opacity=".8"/><stop offset="1" stop-color="#ffe066" stop-opacity="0"/></radialGradient>'+
+ '<radialGradient id="gVig" cx=".5" cy=".5" r=".75"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></radialGradient>'+
+ '<radialGradient id="gGlow"><stop offset="0" stop-color="#fff3b0" stop-opacity=".9"/><stop offset="1" stop-color="#fff3b0" stop-opacity="0"/></radialGradient>'+
+ g("gRoad","#666e80","#3b414e",1)+g("gShop","#ffeccb","#f1c786",1)+g("gHouse","#e6f0ff","#b9d0f3",1)+g("gRoof","#e8685d","#ad322e",1)+
+ g("gDoor","#a8764d","#6b4226",1)+g("gGlass","#eaf8ff","#8cc2ec",1)+g("gBlue","#6aa5ff","#1c4ec0",1)+g("gOrange","#ffa047","#df5f0f",1)+
+ g("gSign","#4a8bf5","#1d54c6",1)+g("gTree","#63bd72","#2c7a43",1)+g("gMetal","#fdfdff","#c3cbd8",1)+g("gDrum","#b4c4da","#66809f",1)+g("gFloor","#dcc6a4","#b89b75",1)+
+ '<filter id="fBlur" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="2"/></filter></defs>'}
+function shadow(x,y,w,o){return '<ellipse cx="'+x+'" cy="'+y+'" rx="'+w+'" ry="'+(w/5)+'" fill="#000" opacity="'+(o||.28)+'" filter="url(#fBlur)"/>'}
+function tree(x,y,k){return '<g transform="translate('+x+','+y+') scale('+k+')">'+shadow(0,0,17,.22)+'<rect x="-2.5" y="-22" width="5" height="22" fill="#7a5230"/><circle cx="0" cy="-35" r="16" fill="url(#gTree)"/><circle cx="-10" cy="-26" r="10" fill="url(#gTree)"/><circle cx="10" cy="-27" r="10" fill="url(#gTree)"/><circle cx="-4" cy="-41" r="6" fill="#9be6a6" opacity=".45"/></g>'}
+function bgOut(){var aw='',i,x;
+ for(i=0;i<6;i++){x=14+i*16.6;aw+='<rect x="'+x+'" y="70" width="16.6" height="10" fill="'+(i%2?'#fff':'#e84a5f')+'"/><circle cx="'+(x+8.3)+'" cy="80" r="8.3" fill="'+(i%2?'#fff':'#e84a5f')+'"/>'}
+ var tiles='';for(i=0;i<18;i++)tiles+='<line x1="'+(i*20)+'" y1="140" x2="'+(i*20-3)+'" y2="152" stroke="#b6bcc8" stroke-width="1"/>';
+ var zebra='';for(i=0;i<6;i++)zebra+='<rect x="'+(196+i*7)+'" y="153" width="4" height="38" fill="#fff" opacity=".8"/>';
+ return '<rect width="360" height="200" fill="url(#gSky)"/><circle cx="322" cy="30" r="46" fill="url(#gSun)"/><circle class="sun" cx="322" cy="30" r="11"/>'+
+ '<g class="cloud"><ellipse cx="70" cy="28" rx="24" ry="8"/><ellipse cx="90" cy="22" rx="15" ry="9"/><ellipse cx="54" cy="24" rx="12" ry="7"/></g>'+
+ '<g opacity=".38" fill="#8da6c8"><rect x="122" y="84" width="22" height="58"/><rect x="148" y="70" width="18" height="72"/><rect x="170" y="92" width="26" height="50"/><rect x="200" y="78" width="16" height="64"/><rect x="220" y="94" width="30" height="48"/></g>'+
+ '<rect y="140" width="360" height="12" fill="#d3d7df"/>'+tiles+'<rect y="150" width="360" height="3" fill="#a9afbc"/><rect y="153" width="360" height="39" fill="url(#gRoad)"/><line x1="0" y1="171" x2="360" y2="171" stroke="#f4d35e" stroke-width="2" stroke-dasharray="14 10"/>'+zebra+'<rect y="192" width="360" height="8" fill="#5f9a5a"/>'+
+ '<rect x="127" y="96" width="3.5" height="46" fill="#4a4f5c"/><rect x="127" y="94" width="14" height="3" rx="1.5" fill="#4a4f5c"/><ellipse cx="139" cy="100" rx="6" ry="3" fill="url(#gGlow)"/>'+tree(212,142,.85)+
+ shadow(64,143,62,.25)+'<rect x="14" y="74" width="100" height="68" rx="3" fill="url(#gShop)"/><g stroke="#e6b877" stroke-width=".8" opacity=".6"><line x1="14" y1="96" x2="114" y2="96"/><line x1="14" y1="118" x2="114" y2="118"/></g>'+
+ '<rect x="4" y="46" width="120" height="26" rx="4" fill="#fff" opacity=".45" filter="url(#fBlur)"/><rect x="10" y="48" width="108" height="22" rx="3" fill="url(#gSign)" stroke="#fff" stroke-width="1.5"/>'+T(64,64,"ตรงกมล",11,"#fff",700)+aw+
+ '<rect x="52" y="100" width="24" height="42" rx="2" fill="url(#gDoor)"/><rect x="56" y="104" width="16" height="22" rx="1" fill="url(#gGlass)"/><circle cx="72" cy="124" r="1.6" fill="#f4d35e"/>'+
+ '<rect x="20" y="90" width="26" height="26" rx="2" fill="url(#gGlass)" stroke="#fff" stroke-width="2"/><rect x="82" y="90" width="26" height="26" rx="2" fill="url(#gGlass)" stroke="#fff" stroke-width="2"/><g opacity=".8"><rect x="25" y="104" width="6" height="9" rx="1" fill="#ff8fa3"/><rect x="34" y="104" width="6" height="9" rx="1" fill="#8ecae6"/><rect x="87" y="104" width="6" height="9" rx="1" fill="#ffd166"/><rect x="96" y="104" width="6" height="9" rx="1" fill="#b8e0a0"/></g>'+
+ '<rect x="86" y="130" width="8" height="12" rx="1" fill="#b5651d"/><circle cx="90" cy="127" r="6" fill="#4caf63"/><circle cx="86" cy="124" r="4" fill="#63bd72"/>'+
+ shadow(312,143,48,.25)+'<rect x="276" y="88" width="72" height="54" fill="url(#gHouse)"/><rect x="332" y="62" width="9" height="22" fill="#a1553f"/><polygon points="266,91 312,56 358,91" fill="url(#gRoof)"/><g stroke="#8f2a27" stroke-width=".8" opacity=".5"><line x1="276" y1="82" x2="348" y2="82"/><line x1="287" y1="73" x2="337" y2="73"/><line x1="298" y1="64" x2="326" y2="64"/></g>'+
+ '<rect x="303" y="108" width="20" height="34" rx="2" fill="url(#gDoor)"/><circle cx="319" cy="126" r="1.4" fill="#f4d35e"/><rect x="283" y="99" width="16" height="16" rx="1" fill="#fff3b8" stroke="#fff" stroke-width="2"/><line x1="291" y1="99" x2="291" y2="115" stroke="#fff" stroke-width="1.5"/><line x1="283" y1="107" x2="299" y2="107" stroke="#fff" stroke-width="1.5"/><ellipse cx="291" cy="107" rx="14" ry="12" fill="url(#gGlow)" opacity=".5"/>'+
+ '<circle cx="280" cy="140" r="6" fill="#4caf63"/><circle cx="286" cy="141" r="5" fill="#63bd72"/>'}
+function interior(){var fl='',i;for(i=-6;i<=14;i++)fl+='<line x1="'+(180+i*8)+'" y1="150" x2="'+(180+i*38)+'" y2="200" stroke="#a88d68" stroke-width="1" opacity=".5"/>';
+ return '<rect class="wall" width="360" height="200"/><rect y="104" width="360" height="46" fill="#fff" opacity=".28"/><rect y="103" width="360" height="2" fill="#fff" opacity=".5"/><rect y="150" width="360" height="50" fill="url(#gFloor)"/>'+fl+
+ '<polygon points="20,80 80,80 120,150 40,150" fill="#fff" opacity=".16"/><rect x="20" y="30" width="60" height="50" rx="3" fill="url(#gGlass)" stroke="#fff" stroke-width="4"/><line x1="50" y1="30" x2="50" y2="80" stroke="#fff" stroke-width="2"/><line x1="20" y1="55" x2="80" y2="55" stroke="#fff" stroke-width="2"/>'+
+ '<rect x="288" y="26" width="56" height="7" rx="2" fill="#b98b5e"/><rect x="288" y="48" width="56" height="7" rx="2" fill="#b98b5e"/><rect x="292" y="12" width="12" height="14" rx="2" fill="#8ecae6"/><rect x="308" y="14" width="12" height="12" rx="2" fill="#ffd166"/><rect x="296" y="36" width="12" height="12" rx="2" fill="#ff8fa3"/><rect x="312" y="34" width="12" height="14" rx="2" fill="#b8e0a0"/>'+
+ '<g><line x1="130" y1="0" x2="130" y2="12" stroke="#777"/><path d="M122 18 Q130 8 138 18 Z" fill="#e8ecf2"/><ellipse cx="130" cy="20" rx="14" ry="5" fill="url(#gGlow)"/><line x1="230" y1="0" x2="230" y2="12" stroke="#777"/><path d="M222 18 Q230 8 238 18 Z" fill="#e8ecf2"/><ellipse cx="230" cy="20" rx="14" ry="5" fill="url(#gGlow)"/></g>'+
+ T(180,30,"ตรงกมล ซัก-อบ-รีด",12,"#2f6fed",700)+'<rect x="330" y="128" width="9" height="22" rx="1" fill="#b5651d"/><circle cx="334" cy="122" r="8" fill="#4caf63"/><circle cx="328" cy="126" r="5" fill="#63bd72"/>'}
+function bagSvg(x,y,c){c=c||"#7bd389";return '<g transform="translate('+x+','+y+')">'+shadow(0,1,12,.25)+'<path d="M-10 0 Q-13 -8 -8 -16 L8 -16 Q13 -8 10 0 Z" fill="'+c+'"/><path d="M-10 0 Q-13 -8 -8 -16 L-2 -16 Q-6 -8 -4 0 Z" fill="#fff" opacity=".28"/><path d="M-8 -16 Q0 -12 8 -16" stroke="#000" stroke-opacity=".25" fill="none"/><path d="M-4 -16 Q0 -25 4 -16" stroke="#444" stroke-width="2" fill="none"/><rect x="2" y="-9" width="6" height="4" rx="1" fill="#fff" opacity=".85"/></g>'}
+function basketSvg(x,y){return '<g transform="translate('+x+','+y+')">'+shadow(0,2,16,.25)+'<path d="M-13 -11 L13 -11 L10 2 L-10 2 Z" fill="#c98f4a"/><g stroke="#a06f33" stroke-width="1"><line x1="-12" y1="-7" x2="12" y2="-7"/><line x1="-11" y1="-3" x2="11" y2="-3"/><line x1="-6" y1="-11" x2="-5" y2="2"/><line x1="0" y1="-11" x2="0" y2="2"/><line x1="6" y1="-11" x2="5" y2="2"/></g><circle cx="-6" cy="-13" r="6.5" fill="#ff8fa3"/><circle cx="4" cy="-14" r="6.5" fill="#8ecae6"/><circle cx="0" cy="-19" r="5.5" fill="#ffd166"/><circle cx="-8" cy="-15" r="2.5" fill="#fff" opacity=".4"/><circle cx="2" cy="-16" r="2.5" fill="#fff" opacity=".4"/></g>'}
+function personSvg(x,y,sh,wave){var arm=wave?'<g class="wave"><line x1="6" y1="-27" x2="14" y2="-41" stroke="'+sh+'" stroke-width="4.5" stroke-linecap="round"/><circle cx="14.5" cy="-42" r="2.6" fill="#f2c096"/></g>':'<line x1="6" y1="-27" x2="9" y2="-14" stroke="'+sh+'" stroke-width="4.5" stroke-linecap="round"/><circle cx="9.4" cy="-13" r="2.4" fill="#f2c096"/>';
+ return '<g transform="translate('+x+','+y+')">'+shadow(0,1,13,.3)+'<rect x="-5.5" y="-14" width="4.6" height="13" rx="2" fill="#33475f"/><rect x="0.9" y="-14" width="4.6" height="13" rx="2" fill="#2b3d52"/><rect x="-7" y="-2" width="7" height="3" rx="1.5" fill="#222"/><rect x="0" y="-2" width="7" height="3" rx="1.5" fill="#222"/>'+
+ '<line x1="-6" y1="-27" x2="-8" y2="-15" stroke="'+sh+'" stroke-width="4.5" stroke-linecap="round" opacity=".85"/><rect x="-7" y="-33" width="14" height="22" rx="6" fill="'+sh+'"/><rect x="1" y="-33" width="6" height="22" rx="3" fill="#000" opacity=".14"/><rect x="-2" y="-36" width="4" height="5" fill="#f2c096"/>'+
+ '<circle cx="0" cy="-41" r="7.2" fill="#f2c096"/><circle cx="-7" cy="-41" r="1.6" fill="#e5b085"/><path d="M-7.6 -42 Q-7 -50 0 -50 Q8 -50 7.6 -42 Q4 -46 -1 -45 Q-5 -45 -7.6 -42 Z" fill="#2e2018"/><circle cx="2.4" cy="-41" r=".9" fill="#222"/><circle cx="-2.2" cy="-41" r=".9" fill="#222"/><path d="M-2.5 -37.5 Q0 -35.5 2.5 -37.5" stroke="#9a4a3a" fill="none" stroke-width="1"/>'+arm+'</g>'}
+function scooterSvg(bag,moving){var wh=function(cx){return '<circle cx="'+cx+'" cy="0" r="10" fill="#1b1d24"/><g class="'+(moving?'wheel':'')+'"><circle cx="'+cx+'" cy="0" r="6.5" fill="#cfd5de"/><circle cx="'+cx+'" cy="0" r="2" fill="#6b7280"/><g stroke="#8b93a1" stroke-width="1.2"><line x1="'+(cx-6)+'" y1="0" x2="'+(cx+6)+'" y2="0"/><line x1="'+cx+'" y1="-6" x2="'+cx+'" y2="6"/><line x1="'+(cx-4.2)+'" y1="-4.2" x2="'+(cx+4.2)+'" y2="4.2"/><line x1="'+(cx-4.2)+'" y1="4.2" x2="'+(cx+4.2)+'" y2="-4.2"/></g></g>'};
+ return shadow(18,10,38,.32)+wh(0)+wh(36)+
+ '<path d="M30 -2 L34 -34" stroke="#2b2f3a" stroke-width="3.5" stroke-linecap="round"/><path d="M24 -13 Q36 -22 44 -8 L40 -4 Q34 -12 28 -8 Z" fill="url(#gBlue)"/>'+
+ '<path d="M-6 -6 C-2 -20 8 -25 22 -25 L33 -25 C38 -20 40 -12 38 -6 Z" fill="url(#gBlue)"/><path d="M0 -10 C4 -19 12 -22 24 -22" stroke="#fff" stroke-opacity=".45" stroke-width="2" fill="none"/><rect x="5" y="-9" width="28" height="5" rx="2" fill="#262a34"/>'+
+ '<path d="M31 -25 L33 -42 Q36 -43 39 -40 L39 -9 Z" fill="url(#gBlue)"/><circle cx="39" cy="-32" r="3.6" fill="#fff6b0"/><ellipse cx="44" cy="-32" rx="9" ry="4" fill="url(#gGlow)"/><line x1="30" y1="-42" x2="39" y2="-44" stroke="#222" stroke-width="3" stroke-linecap="round"/>'+
+ '<rect x="5" y="-29" width="23" height="6" rx="3" fill="#2b2f3a"/><rect x="-19" y="-52" width="27" height="27" rx="3" fill="url(#gOrange)"/><rect x="-19" y="-52" width="27" height="5" rx="2" fill="#fff" opacity=".28"/><rect x="-14" y="-40" width="17" height="6" rx="1" fill="#fff" opacity=".9"/><rect x="-19" y="-30" width="27" height="2" fill="#fff" opacity=".6"/>'+
+ (bag?'<path d="M-14 -52 Q-12 -62 -6 -62 Q0 -62 2 -52 Z" fill="#7bd389"/><path d="M-14 -52 Q-12 -62 -9 -62 L-8 -52 Z" fill="#fff" opacity=".3"/>':'')+
+ '<path d="M12 -30 L24 -22 L22 -9" stroke="#2c3550" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="19" y="-12" width="9" height="4" rx="2" fill="#15171c"/>'+
+ '<path d="M8 -33 Q9 -54 20 -55 Q26 -55 27 -44 L26 -30 Z" fill="#4b5568"/><path d="M16 -55 Q10 -54 9 -33 L15 -31 Q14 -48 16 -55 Z" fill="#fff" opacity=".18"/><rect x="9" y="-42" width="17" height="2.4" fill="#e9eef7" opacity=".85"/>'+
+ '<path d="M21 -50 L33 -38" stroke="#4b5568" stroke-width="5.5" stroke-linecap="round"/><circle cx="34" cy="-37" r="3" fill="#2a2d36"/>'+
+ '<rect x="16" y="-58" width="5" height="5" fill="#f2c096"/><circle cx="19" cy="-63" r="8.2" fill="#f2c096"/><path d="M10.5 -64 A9 9 0 0 1 28 -66 L28 -61 L10.5 -61 Z" fill="#e63946"/><path d="M12 -66 A8 8 0 0 1 22 -71" stroke="#fff" stroke-opacity=".5" stroke-width="2" fill="none"/><path d="M20 -66 L28.5 -66 L28.5 -60 Q24 -58 20 -60 Z" fill="#1d2433" opacity=".9"/>'+
+ (moving?'<g class="spd"><line x1="-26" y1="-42" x2="-46" y2="-42"/><line x1="-26" y1="-30" x2="-52" y2="-30"/><line x1="-26" y1="-18" x2="-42" y2="-18"/></g>':'')}
+function mover(x,y,flip,inner,cls){return '<g transform="translate('+x+','+y+')'+(flip?' scale(-1,1)':'')+'"><g class="'+cls+'">'+inner+'</g></g>'}
+function bubble(x,y,w,t){return '<g transform="translate('+x+','+y+')"><g class="pop ds"><rect width="'+w+'" height="22" rx="8" fill="#fff" stroke="#bbb"/><path d="M12 22 l6 8 l6 -8 Z" fill="#fff" stroke="#bbb"/>'+T(w/2,15,t,10)+'</g></g>'}
+function washer(x,y,sc,run,tint){var cl='';if(run)cl='<g class="drum"><circle cx="30" cy="42" r="14" fill="none"/><circle cx="23" cy="40" r="5.5" fill="#ff6b6b"/><circle cx="35" cy="47" r="5.5" fill="#ffd166"/><circle cx="31" cy="35" r="4.5" fill="#4d96ff"/><circle cx="24" cy="48" r="3.5" fill="#7bd389"/></g>';
+ return '<g transform="translate('+x+','+y+') scale('+sc+')">'+shadow(30,72,32,.28)+'<rect width="60" height="70" rx="7" fill="url(#gMetal)" stroke="#aeb7c4"/><rect x="5" y="5" width="50" height="11" rx="3" fill="#dfe5ee"/><circle cx="12" cy="10.5" r="2.6" fill="'+(run?'#2ecc71':'#bbb')+'"/><circle cx="46" cy="10.5" r="4" fill="#b9c2d0" stroke="#8a95a6"/><rect x="22" y="8" width="14" height="5" rx="1.5" fill="#1b2230"/>'+
+  '<circle cx="30" cy="42" r="21" fill="#9aa6b8"/><circle cx="30" cy="42" r="18" fill="url(#gDrum)"/><circle cx="30" cy="42" r="15" fill="'+(tint?'#d4e9ff':'#d4e9ff')+'"/>'+cl+
+  '<path d="M17 36 A14 14 0 0 1 30 28" stroke="#fff" stroke-width="2.5" fill="none" opacity=".8" stroke-linecap="round"/><circle cx="30" cy="42" r="21" fill="none" stroke="#eef2f8" stroke-width="2"/><rect x="6" y="68" width="8" height="3" rx="1" fill="#666"/><rect x="46" y="68" width="8" height="3" rx="1" fill="#666"/></g>'}
+function spark(x,y,d){return '<path class="tw" style="animation-delay:'+d+'s" transform="translate('+x+','+y+')" d="M0 -8 L2 -2 L8 0 L2 2 L0 8 L-2 2 L-8 0 L-2 -2 Z" fill="#ffc107"/>'}
+function mockQr(seed,size,at){size=size||110;var n=21,s=(seed*7919)%233280+1,out='';
+ function r(){s=(s*9301+49297)%233280;return s/233280}
+ for(var y=0;y<n;y++)for(var x=0;x<n;x++){var on,f=(x<7&&y<7)||(x>=n-7&&y<7)||(x<7&&y>=n-7);
+  if(f){var lx=x<7?x:x-(n-7),ly=y<7?y:y-(n-7);on=(lx===0||lx===6||ly===0||ly===6)||(lx>=2&&lx<=4&&ly>=2&&ly<=4)}
+  else on=r()>0.5;
+  if(on)out+='<rect x="'+x+'" y="'+y+'" width="1" height="1"/>'}
+ return '<svg '+(at||'')+' width="'+size+'" height="'+size+'" viewBox="-0.5 -0.5 22 22" fill="#000">'+out+'</svg>'}
+function scene(o){var s=o.status,c='',route='<path class="dash" d="M70 184 H290" fill="none" stroke="#1a73e8" stroke-width="3"/>',cust=personSvg(268,148,'#7c5cff',true);
+ var unit="กก.";
+ switch(s){
+ case "booked":c=bgOut()+basketSvg(246,146)+'<circle class="ring" cx="64" cy="150" r="60"/><circle class="ring" style="animation-delay:.6s" cx="64" cy="150" r="60"/><circle class="ring" style="animation-delay:1.2s" cx="64" cy="150" r="60"/><g transform="translate(112,56)"><g class="pop"><circle r="12" fill="#2ecc71"/><path d="M-6 0 L-2 5 L6 -5" stroke="#fff" stroke-width="3" fill="none"/></g></g>'+mover(330,168,true,scooterSvg(false,true),"go")+bubble(120,56,138,"จอง"+mName(o.machine)+"แล้ว");break;
+ case "driver_assigned":c=bgOut()+basketSvg(246,146)+route+mover(70,168,false,scooterSvg(false,false),"idle")+bubble(130,66,86,"รับงานแล้ว!");break;
+ case "picking_up":c=bgOut()+basketSvg(246,146)+cust+route+mover(70,168,false,scooterSvg(false,true),"go");break;
+ case "picked_up":c=bgOut()+'<circle class="flash" cx="270" cy="118" r="18" fill="#fff"/>'+personSvg(300,148,'#7c5cff',true)+mover(310,168,true,scooterSvg(true,true),"go")+'<g class="ds" transform="translate(124,10)"><rect width="90" height="54" rx="8" fill="#fff" stroke="#ccc"/><rect x="6" y="6" width="36" height="42" rx="4" fill="#dfe9f5"/>'+bagSvg(24,42)+'<rect x="52" y="8" width="26" height="16" rx="3" fill="#555"/><circle cx="65" cy="16" r="5" fill="#9ad"/>'+T(65,42,"ถ่ายรูปแล้ว ✓",8,"#1e9e5a")+'</g>';break;
+ case "loading":c=interior()+washer(132,52,1.4,false,"#6c8ebf")+'<g class="bob">'+bagSvg(116,108)+'</g>'+personSvg(94,152,'#2f6fed',true)+T(174,48,mName(o.machine),11,"#2f6fed",700)+T(180,184,"ใส่ผ้าลง"+mName(o.machine),12,"#2f6fed",700);break;
+ case "washing":c=interior()+washer(40,76,1,false,"#9fb1c7")+washer(132,52,1.4,true,"#6c8ebf")+washer(274,76,1,true,"#c79f6c")+'<circle class="bub" cx="150" cy="96" r="4"/><circle class="bub" style="animation-delay:.5s" cx="172" cy="92" r="5"/><circle class="bub" style="animation-delay:1s" cx="190" cy="98" r="3"/><circle class="bub" style="animation-delay:1.5s" cx="164" cy="100" r="3"/>'+T(174,48,mName(o.machine),11,"#2f6fed",700)+T(180,184,(o.svc==="dry"?"กำลังอบแห้ง":"กำลังซัก-อบ ในเครื่องเดียว"),12,"#2f6fed",700);break;
+ case "ready":c=interior()+'<rect x="110" y="132" width="180" height="20" rx="4" fill="url(#gDoor)"/><rect x="146" y="124" width="70" height="8" rx="2" fill="#8ecae6"/><rect x="150" y="116" width="62" height="8" rx="2" fill="#ffd166"/><rect x="154" y="108" width="56" height="8" rx="2" fill="#ff8fa3"/><rect x="158" y="100" width="50" height="8" rx="2" fill="#b8e0a0"/>'+bagSvg(256,132)+'<line x1="64" y1="62" x2="64" y2="70" stroke="#666" stroke-width="2"/><path d="M-22 14 L-10 6 L0 12 L10 6 L22 14 L16 24 L10 20 L10 50 L-10 50 L-10 20 L-16 24 Z" transform="translate(64,68)" fill="#8ecae6"/>'+spark(100,90,0)+spark(224,92,.4)+spark(190,76,.8)+spark(280,100,.2)+spark(40,100,.6)+T(180,184,"สะอาด หอม พับเรียบร้อย",12,"#2f6fed",700);break;
+ case "out_for_delivery":c=bgOut()+cust+route+mover(70,168,false,scooterSvg(true,true),"go");break;
+ case "delivered":c=bgOut()+mover(164,168,false,scooterSvg(false,false),"idle")+personSvg(262,148,'#7c5cff',false)+'<g class="bob">'+bagSvg(226,124)+'</g>'+T(262,96,"😊",16)+'<g class="ds" transform="translate(150,8)"><rect width="70" height="84" rx="8" fill="#1e2430"/><rect x="4" y="6" width="62" height="72" rx="5" fill="#fff"/>'+mockQr(o.id,40,'x="15" y="10"')+T(35,66,"สแกนจ่าย",9,"#1a73e8",700)+'</g>';break;
+ default:var cf='';for(var i=0;i<16;i++)cf+='<rect class="conf" style="animation-delay:'+(i%8)*0.3+'s" x="'+(14+i*21)+'" y="-12" width="7" height="11" fill="'+['#ff6b6b','#ffd166','#4d96ff','#2ecc71','#c77dff'][i%5]+'"/>';
+  c=bgOut()+cf+'<g transform="translate(180,92)"><g class="pop"><circle r="34" fill="#2ecc71"/><path d="M-16 0 L-5 12 L17 -12" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round"/></g></g>'+T(180,40,"★★★★★",18,"#ffc107")+'<g class="ds" transform="translate(34,86)"><rect width="74" height="80" rx="6" fill="#fff" stroke="#ccc"/>'+T(37,20,"ใบเสร็จ",10)+'<rect x="10" y="30" width="54" height="3" fill="#e5e8ee"/><rect x="10" y="38" width="40" height="3" fill="#e5e8ee"/>'+T(37,66,money(fin(o).total),13,"#1e9e5a",700)+'</g>'}
+ return '<svg class="scene" style="--dur:'+Math.max(1.5,DURS(o)[s]*speed/1000)+'s" viewBox="0 0 360 200" role="img" aria-label="'+DESC[s]+'">'+defs()+c+'<rect width="360" height="200" fill="url(#gVig)" pointer-events="none"/></svg><div class="cap"><b>'+FLOW[idx(s)][1]+'</b><div class="mut">'+DESC[s]+'</div></div>'}
+function DURS(o){var l=leg();
+ return {booked:2,driver_assigned:2,picking_up:l,picked_up:l,loading:2+(o.waitMin||0),washing:runMin(o)+10,ready:15,out_for_delivery:l,delivered:3,completed:0}}
+function cum(o,i){var D=DURS(o),t=0;for(var k=0;k<i;k++)t+=D[FLOW[k][0]];return t}
+function simClock(o,m){return new Date(o.simStart+m*60000).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})}
+function routeInfo(){var cl=[0],tot=0;for(var i=1;i<RT.length;i++){tot+=Math.hypot(RT[i][0]-RT[i-1][0],RT[i][1]-RT[i-1][1]);cl.push(tot)}return {cl:cl,tot:tot}}
+function posAt(f){var r=routeInfo(),t=Math.max(0,Math.min(1,f))*r.tot,k=1;while(k<RT.length-1&&t>r.cl[k])k++;var u=(t-r.cl[k-1])/(r.cl[k]-r.cl[k-1]);return [RT[k-1][0]+(RT[k][0]-RT[k-1][0])*u,RT[k-1][1]+(RT[k][1]-RT[k-1][1])*u]}
+function partPts(a,b){var r=routeInfo(),pts=[posAt(a)];for(var k=1;k<RT.length-1;k++){var f=r.cl[k]/r.tot;if(f>a&&f<b)pts.push(RT[k])}pts.push(posAt(b));return pts.map(function(q){return q[0].toFixed(1)+","+q[1].toFixed(1)}).join(" ")}
+var RT=[[44,166],[44,58],[176,58],[176,126],[300,126],[300,106]];
+function rng(seed){var s=seed;return function(){s=(s*9301+49297)%233280;return s/233280}}
+function heading(m){var a=posAt(Math.min(1,m.f+0.012)),b=posAt(Math.max(0,m.f-0.012)),g=Math.atan2(a[1]-b[1],a[0]-b[0])*180/Math.PI;return m.mode==="back"?g+180:g}
+function mapBase(){if(mapBase.c)return mapBase.c;var r=rng(11),o='',i,j,k,a,b;
+ var V=[[44,10,166,12],[110,0,192,8],[176,0,196,12],[238,0,192,8],[300,0,196,12]],H=[[58,0,360,12],[126,0,360,12],[22,0,360,8],[166,44,360,8]];
+ o+='<rect class="mapbg" width="360" height="210"/><path class="mapwater" d="M0 192 Q60 184 120 193 T240 191 T360 195 L360 210 L0 210 Z"/><path d="M110 202 q20 -4 40 0 M222 199 q20 -4 40 0 M290 205 q16 -3 32 0" stroke="#fff" stroke-opacity=".5" fill="none" stroke-width="1"/>';
+ var cols=[[52,50],[118,50],[184,46],[246,46],[308,44]],rows=[[28,22],[66,52],[134,24],[174,14]];
+ for(i=0;i<cols.length;i++)for(j=0;j<rows.length;j++){var cx=cols[i][0],cw=cols[i][1],cy=rows[j][0],ch=rows[j][1];
+  if(i===0&&(j===2||j===3)){o+='<rect x="'+cx+'" y="'+cy+'" width="'+cw+'" height="'+(rows[3][0]+rows[3][1]-cy)+'" rx="3" fill="#cfd3da" opacity=".55"/>';if(j===3)continue;continue}
+  if((i===1&&j===1)||(i===3&&j===2)||(i===4&&j===1)){o+='<rect class="mappark" x="'+cx+'" y="'+cy+'" width="'+cw+'" height="'+ch+'" rx="3"/>';
+   if(i!==4)for(k=0;k<7;k++){var tx=cx+6+r()*(cw-12),ty=cy+5+r()*(ch-10);o+='<circle cx="'+(tx+1.2)+'" cy="'+(ty+1.6)+'" r="3.4" fill="#000" opacity=".15"/><circle class="tree" cx="'+tx.toFixed(1)+'" cy="'+ty.toFixed(1)+'" r="3.4"/>'}
+   continue}
+  var nx=cw>=48?2:1,ny=ch>=44?2:1;
+  for(a=0;a<nx;a++)for(b=0;b<ny;b++){var bw=(cw-3*(nx-1))/nx,bh=(ch-3*(ny-1))/ny,bx=cx+a*(bw+3)+r()*1.5,by=cy+b*(bh+3)+r()*1.5,w2=bw-2-r()*2,h2=bh-2-r()*2,hh=2+r()*2.5;
+   o+='<rect x="'+(bx+hh).toFixed(1)+'" y="'+(by+hh).toFixed(1)+'" width="'+w2.toFixed(1)+'" height="'+h2.toFixed(1)+'" rx="1.5" fill="#000" opacity=".2"/><rect class="b'+(1+Math.floor(r()*3))+'" x="'+bx.toFixed(1)+'" y="'+by.toFixed(1)+'" width="'+w2.toFixed(1)+'" height="'+h2.toFixed(1)+'" rx="1.5" stroke="#000" stroke-opacity=".12" stroke-width=".6"/><rect x="'+(bx+w2*0.55).toFixed(1)+'" y="'+(by+h2*0.25).toFixed(1)+'" width="5" height="4" rx=".8" fill="#9aa3b0" opacity=".7"/>'}}
+ for(i=0;i<V.length;i++)o+='<line class="rdc" x1="'+V[i][0]+'" y1="'+V[i][1]+'" x2="'+V[i][0]+'" y2="'+V[i][2]+'" stroke-width="'+(V[i][3]+2)+'"/>';
+ for(i=0;i<H.length;i++)o+='<line class="rdc" x1="'+H[i][1]+'" y1="'+H[i][0]+'" x2="'+H[i][2]+'" y2="'+H[i][0]+'" stroke-width="'+(H[i][3]+2)+'"/>';
+ for(i=0;i<V.length;i++)o+='<line class="rd" x1="'+V[i][0]+'" y1="'+V[i][1]+'" x2="'+V[i][0]+'" y2="'+V[i][2]+'" stroke-width="'+V[i][3]+'"/>';
+ for(i=0;i<H.length;i++)o+='<line class="rd" x1="'+H[i][1]+'" y1="'+H[i][0]+'" x2="'+H[i][2]+'" y2="'+H[i][0]+'" stroke-width="'+H[i][3]+'"/>';
+ o+='<g stroke="#f2c94c" stroke-opacity=".75" stroke-width=".9" stroke-dasharray="5 5"><line x1="176" y1="0" x2="176" y2="196"/><line x1="0" y1="58" x2="360" y2="58"/><line x1="0" y1="126" x2="360" y2="126"/><line x1="300" y1="0" x2="300" y2="196"/></g>';
+ o+='<rect x="168" y="190" width="16" height="20" fill="#9aa3b0"/><line x1="169" y1="190" x2="169" y2="210" stroke="#6b7280" stroke-width="1.2"/><line x1="183" y1="190" x2="183" y2="210" stroke="#6b7280" stroke-width="1.2"/>';
+ var Z=[[44,70,1],[176,70,1],[176,114,1],[300,114,1],[188,58,0],[288,126,0]];
+ for(i=0;i<Z.length;i++)for(k=-2;k<=2;k++)o+=Z[i][2]?'<rect x="'+(Z[i][0]+k*2.6-.7)+'" y="'+(Z[i][1]-4)+'" width="1.4" height="8" fill="#fff" opacity=".9"/>':'<rect x="'+(Z[i][0]-4)+'" y="'+(Z[i][1]+k*2.6-.7)+'" width="8" height="1.4" fill="#fff" opacity=".9"/>';
+ var T=[],ys=[49,67,117,135,15,29,159,173],xs=[],y2=[];
+ for(i=14;i<350;i+=27){var ok=true;for(j=0;j<V.length;j++)if(Math.abs(i-V[j][0])<11)ok=false;if(ok)xs.push(i)}
+ for(j=0;j<ys.length;j++)for(i=0;i<xs.length;i++){if(ys[j]>140&&xs[i]<110)continue;if(r()<0.45)T.push([xs[i],ys[j]])}
+ for(k=0;k<T.length;k++)o+='<circle cx="'+(T[k][0]+1)+'" cy="'+(T[k][1]+1.4)+'" r="3" fill="#000" opacity=".16"/><circle class="tree" cx="'+T[k][0]+'" cy="'+T[k][1]+'" r="3"/>';
+ var C=[[88,55,0,"#e53935"],[232,61,180,"#1e88e5"],[84,129,180,"#fdd835"],[214,123,0,"#43a047"],[110,84,90,"#8e24aa"],[238,40,90,"#fb8c00"],[270,22,0,"#ffffff"],[176,160,90,"#607d8b"]];
+ for(k=0;k<C.length;k++)o+='<g transform="translate('+C[k][0]+','+C[k][1]+') rotate('+C[k][2]+')"><rect x="-4.5" y="-2.2" width="9" height="4.4" rx="1.6" fill="#000" opacity=".25" transform="translate(.8,1)"/><rect x="-4.5" y="-2.2" width="9" height="4.4" rx="1.6" fill="'+C[k][3]+'"/><rect x="-1.5" y="-1.6" width="3.6" height="3.2" rx=".8" fill="#223" opacity=".55"/></g>';
+ var tx=function(x,y,t,rot){return '<text x="'+x+'" y="'+y+'" font-size="5.5" fill="#6b7280" stroke="#fff" stroke-opacity=".7" stroke-width="1.6" paint-order="stroke" text-anchor="middle"'+(rot?' transform="rotate(-90 '+x+' '+y+')"':'')+'>'+t+'</text>'};
+ o+=tx(250,59.5,"ถ.สุขใจ")+tx(110,127.5,"ถ.ซักรีด")+tx(174,92,"ถ.สุขใจ",1)+tx(298,44,"ซ.ร่มเย็น",1);
+ mapBase.c=o;return o}
+function shopIcon(x,y){var s='',i;for(i=0;i<7;i++)s+='<rect x="'+(-23+i*6.57).toFixed(2)+'" y="-22" width="6.57" height="5" fill="'+(i%2?'#fff':'#e84a5f')+'"/><circle cx="'+(-19.7+i*6.57).toFixed(2)+'" cy="-17" r="3.3" fill="'+(i%2?'#fff':'#e84a5f')+'"/>';
+ return '<g transform="translate('+x+','+y+')"><ellipse cx="5" cy="1" rx="31" ry="5" fill="#000" opacity=".22"/><polygon points="23,-32 30,-37 30,-5 23,0" fill="#d6b06c"/><rect x="-23" y="-32" width="46" height="32" fill="#f7dcaa"/><polygon points="-25,-32 -18,-39 31,-39 24,-32" fill="#cfd6e0"/><rect x="-25" y="-32" width="49" height="3" fill="#aeb7c4"/>'+
+ '<rect x="-20" y="-31" width="40" height="9" rx="2" fill="#2f6fed" stroke="#fff" stroke-width=".8"/><text y="-24" font-size="6.6" font-weight="700" fill="#fff" text-anchor="middle">ซัก-อบ-รีด</text>'+s+
+ '<rect x="-19" y="-14" width="16" height="12" rx="1" fill="#bfe3ff" stroke="#fff" stroke-width="1.5"/><circle cx="-11" cy="-8" r="3.8" fill="#8aa0bd" stroke="#eef2f8" stroke-width="1"/><circle cx="-11" cy="-8" r="2" fill="#cfe6ff"/><path d="M-18 -13 L-13 -13 L-18 -8Z" fill="#fff" opacity=".5"/>'+
+ '<rect x="5" y="-17" width="12" height="17" rx="1" fill="#8a5a3b"/><rect x="7" y="-15" width="8" height="8" fill="#bfe3ff"/><circle cx="15" cy="-8" r=".9" fill="#f4d35e"/><rect x="19" y="-5" width="4" height="5" fill="#b5651d"/><circle cx="21" cy="-8" r="3.5" fill="#4caf63"/><circle cx="-26" cy="-3" r="3" fill="#4caf63"/></g>'}
+function homeIcon(x,y){return '<g transform="translate('+x+','+y+')"><ellipse cx="4" cy="1" rx="27" ry="4.5" fill="#000" opacity=".22"/><circle cx="-20" cy="-3" r="3.4" fill="#4caf63"/><circle cx="20" cy="-3" r="3.4" fill="#4caf63"/><polygon points="17,-20 24,-24 24,-3 17,0" fill="#d8d2c4"/><rect x="-17" y="-20" width="34" height="20" fill="#f4efe4"/>'+
+ '<polygon points="0,-38 5,-42 27,-24 21,-20" fill="#9d3f36"/><polygon points="-21,-20 0,-38 21,-20" fill="#c0554a"/><line x1="-21" y1="-20" x2="21" y2="-20" stroke="#8f2a27" stroke-opacity=".5"/><rect x="9" y="-40" width="5" height="9" fill="#a1553f"/>'+
+ '<rect x="-4" y="-13" width="8" height="13" rx="1" fill="#2e7d78"/><circle cx="2.5" cy="-6" r=".8" fill="#f4d35e"/><rect x="-14" y="-16" width="8" height="8" fill="#ffe9a8" stroke="#fff" stroke-width="1.2"/><rect x="7" y="-16" width="8" height="8" fill="#ffe9a8" stroke="#fff" stroke-width="1.2"/><ellipse cx="0" cy="-10" rx="22" ry="12" fill="#ffe9a8" opacity=".12"/><rect x="-30" y="-8" width="3" height="8" fill="#9aa3b0"/><rect x="-32" y="-12" width="7" height="5" rx="1" fill="#e53935"/></g>'}
+function riderIcon(bag){return '<ellipse cx="0" cy="1.6" rx="11" ry="4.6" fill="#000" opacity=".25"/><rect x="-11.5" y="-3.7" width="7.5" height="7.4" rx="1.6" fill="#ff7a1a"/>'+(bag?'<rect x="-10" y="-2.6" width="4.6" height="5.2" rx="1" fill="#7bd389"/>':'')+'<rect x="-4" y="-2.7" width="14" height="5.4" rx="2.7" fill="#2f6fed"/><rect x="8" y="-5.2" width="2" height="10.4" rx="1" fill="#222"/><ellipse cx="13.5" cy="0" rx="4" ry="2.5" fill="#fff6b0" opacity=".6"/><ellipse cx="0.5" cy="0" rx="3.7" ry="4.5" fill="#3a3f4b"/><circle cx="1" cy="0" r="3" fill="#e63946"/><circle cx="2.2" cy="-1" r=".9" fill="#fff" opacity=".6"/>'}
+function pillSvg(x,y,w,t,c){return '<g transform="translate('+x+','+y+')"><rect x="'+(-w/2)+'" y="-6" width="'+w+'" height="12" rx="6" fill="#fff" stroke="'+c+'" stroke-width="1.2"/><text y="3" font-size="7.5" font-weight="700" fill="'+c+'" text-anchor="middle">'+t+'</text></g>'}
+function mapSvg(m){var col=m.mode==="pick"?"#4285f4":m.mode==="back"?"#fb8c00":m.mode==="deliver"?"#34a853":"#4285f4",all=RT.map(function(q){return q.join(",")}).join(" "),cov="",i,arrows="";
+ if(m.mode==="pick"||m.mode==="deliver")cov=partPts(0,m.f);else if(m.mode==="back")cov=partPts(m.f,1);
+ var dir=m.mode==="back"?-1:1;for(i=0.08;i<1;i+=0.1){var p0=posAt(i),p1=posAt(Math.min(1,i+0.01)),an=Math.atan2((p1[1]-p0[1])*dir,(p1[0]-p0[0])*dir)*180/Math.PI;arrows+='<path d="M-2.2 -2.2 L1.4 0 L-2.2 2.2" transform="translate('+p0[0].toFixed(1)+','+p0[1].toFixed(1)+') rotate('+an.toFixed(0)+')" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>'}
+ var rg='';if(m.mode!=="call"){var rp=posAt(m.f),ang=heading(m);rg='<g class="rg" data-r="1" data-a="'+ang.toFixed(1)+'" style="transform:translate('+rp[0].toFixed(1)+'px,'+rp[1].toFixed(1)+'px) rotate('+ang.toFixed(1)+'deg)"><circle class="ring" r="12" style="stroke:'+col+'"/>'+riderIcon(m.bag)+'</g>'}
+ var calls=m.mode==="call"?[0,.6,1.2].map(function(d){return '<circle class="ring" style="animation-delay:'+d+'s;stroke:#2f6fed;stroke-width:2" cx="46" cy="164" r="42"/>'}).join(""):'';
+ var done=m.done?'<g transform="translate(348,76)"><g class="pop"><circle r="8" fill="#34a853" stroke="#fff" stroke-width="1.5"/><path d="M-4 0 L-1 3 L4 -3" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></g></g>':'';
+ return '<svg viewBox="0 0 360 210" role="img" aria-label="แผนที่จำลองตำแหน่งไรเดอร์">'+mapBase()+
+ '<polyline class="rdc" points="'+all+'" fill="none" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><polyline points="'+all+'" fill="none" stroke="'+col+'" stroke-opacity=".38" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><polyline data-cov="1" points="'+cov+'" fill="none" stroke="'+col+'" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>'+arrows+calls+
+ '<rect x="52" y="134" width="50" height="54" rx="3" fill="#cfd3da" opacity=".0"/>'+shopIcon(77,184)+pillSvg(77,131,60,"ร้านซักผ้า","#1a56b8")+
+ homeIcon(331,116)+pillSvg(331,68,44,"บ้านคุณ","#b3261e")+rg+done+
+ '<g transform="translate(340,16)"><circle r="9" fill="#fff" opacity=".9"/><path d="M0 -7 L3 2 L0 0 L-3 2Z" fill="#ea4335"/><text y="9" font-size="5" fill="#555" text-anchor="middle" font-weight="700">N</text></g>'+
+ '<g transform="translate(10,204)" stroke="#555" stroke-width="1.4"><line x1="0" y1="0" x2="90" y2="0"/><line x1="0" y1="-3" x2="0" y2="3"/><line x1="90" y1="-3" x2="90" y2="3"/></g><text x="52" y="200" font-size="6" fill="#444" text-anchor="middle" stroke="#fff" stroke-width="1.6" paint-order="stroke">400 ม.</text><text x="355" y="206" font-size="6" fill="#70757a" text-anchor="end">แผนที่จำลอง</text></svg>'}
+function gmapLink(o,nav){var s=o.status,back=s==="picked_up",out=["driver_assigned","picking_up","ready","out_for_delivery","delivered"].indexOf(s)>=0;
+ if(!back&&!out)return "";
+ var a=back?[SHOP.hlat,SHOP.hlng]:[SHOP.lat,SHOP.lng],b=back?[SHOP.lat,SHOP.lng]:[SHOP.hlat,SHOP.hlng];
+ return '<div style="margin-top:6px"><a class="gm" href="https://www.google.com/maps/dir/?api=1&amp;origin='+a.join(",")+'&amp;destination='+b.join(",")+'" target="_blank" rel="noopener">'+(nav?"🧭 นำทางด้วย Google Maps":"🗺️ ดูเส้นทางจริงใน Google Maps")+' ↗</a><span class="mut"> · พิกัดร้านและบ้านเป็นค่าตัวอย่าง</span></div>'}
+function washPanel(o,p){var f=1,R=runMin(o),W1=Math.round(R*0.45),ST=o.svc==="dry"?[["อบแห้ง",R],["พับ/ตรวจคุณภาพ",10]]:[["ซัก",W1],["อบแห้ง",R-W1],["พับ/ตรวจคุณภาพ",10]],tot=0;ST.forEach(function(x){tot+=x[1]*f});
+ var el=p*tot,acc=0,cur=0;while(cur<ST.length-1&&el>=acc+ST[cur][1]*f){acc+=ST[cur][1]*f;cur++}
+ var left=Math.max(0,Math.ceil(acc+ST[cur][1]*f-el)),all=Math.max(0,Math.ceil(tot-el)),i0=idx(o.status),done=p>=1;
+ var chips=ST.map(function(x,i){var st=done||i<cur?"done":i===cur?"cur":"";return '<span class="chip '+st+'">'+(st==="done"?"✓ ":"")+x[0]+" "+Math.round(x[1]*f)+" น.</span>"}).join("");
+ return '<div class="live wash"><div class="chips">'+chips+'</div><div class="bar"><i style="width:'+Math.round(p*100)+'%"></i></div>'+
+  '<div class="liveline" style="padding:4px 0">'+(done?'ซักเสร็จเรียบร้อยแล้ว':mName(o.machine)+' · ตอนนี้: '+ST[cur][0]+' · เหลืออีก '+left+' นาที')+'</div>'+
+  '<div class="mut">'+(done?'เสร็จเมื่อ '+simClock(o,cum(o,i0)+tot):'เหลือเวลาทั้งหมด ~'+all+' นาที · คาดว่าเสร็จ '+simClock(o,cum(o,i0)+tot))+'</div></div>'}
+var OUT=["booked","driver_assigned","picking_up","picked_up","ready","out_for_delivery","delivered","completed"];
+var STICO={booked:"📲",driver_assigned:"🛵",picking_up:"🛵",picked_up:"📦",ready:"🧺",out_for_delivery:"🛵",delivered:"✅",completed:"🎉"};
+function liveSpec(o){var s=o.status,i=idx(s),D=DURS(o),p=stepProgress(o),dist=SHOP.dist,end=cum(o,i)+D[s],map=null,line="";
+ function mins(x){return Math.max(1,Math.ceil(x))}
+ function at(m){return simClock(o,m)}
+ function km(){return (dist*(1-p)).toFixed(1)}
+ switch(s){
+  case "booked":map={f:0,mode:"call"};line="จอง"+mName(o.machine)+"แล้ว กำลังเรียกไรเดอร์ของร้านไปรับผ้า";break;
+  case "driver_assigned":map={f:0,mode:"wait"};line="พี่สมชายรับงานแล้ว ออกจากร้านในอีก ~"+mins(D[s]*(1-p))+" นาที · คาดว่าถึงบ้านคุณ "+at(end+D.picking_up);break;
+  case "picking_up":map={f:p,mode:"pick"};line="ไรเดอร์ห่างจากบ้านคุณ "+km()+" กม. · ถึงใน ~"+mins(D[s]*(1-p))+" นาที ("+at(end)+")";break;
+  case "picked_up":map={f:1-p,mode:"back",bag:1};line="รับผ้าแล้ว กำลังไปร้านซัก อีก "+km()+" กม. · ถึงร้านใน ~"+mins(D[s]*(1-p))+" นาที ("+at(end)+")";break;
+  case "loading":line=o.waitMin>0?mName(o.machine)+"ยังทำงานให้ลูกค้าคนก่อน รอคิวอีก ~"+mins(D[s]*(1-p))+" นาที แล้วจะใส่ผ้าให้ทันที":"พนักงานกำลังใส่ผ้าลง"+mName(o.machine);break;
+  case "ready":map={f:0,mode:"wait"};line="เสร็จแล้ว ไรเดอร์จะมารับที่ร้านในอีก ~"+mins(D[s]*(1-p))+" นาที";break;
+  case "out_for_delivery":map={f:p,mode:"deliver",bag:1};line="ผ้าสะอาดกำลังไปส่ง ห่างจากบ้านคุณ "+km()+" กม. · ถึงใน ~"+mins(D[s]*(1-p))+" นาที ("+at(end)+")";break;
+  case "delivered":map={f:1,mode:"deliver",done:1};line="ส่งถึงบ้านเมื่อ "+at(cum(o,i))+" · รอชำระเงิน";break;
+  default:map={f:1,mode:"deliver",done:1};line="ปิดออเดอร์ "+at(cum(o,i))+" · รวมเวลาจำลอง "+cum(o,i)+" นาที"}
+ return {p:p,map:map,line:line}}
+function liveHtml(o){if(o.status==="washing")return washPanel(o,stepProgress(o));var sp=liveSpec(o),ban="";
+ if(OUT.indexOf(o.status)>=0)ban='<div class="sbanner"><div class="t"><span class="ico">'+STICO[o.status]+'</span><div><b>'+FLOW[idx(o.status)][1]+'</b><div class="mut">'+DESC[o.status]+'</div></div></div><div class="bar"><i data-prog style="width:'+Math.round(sp.p*100)+'%"></i></div></div>';
+ return '<div class="live">'+ban+(sp.map?mapSvg(sp.map):"")+'<div class="liveline" data-line>'+sp.line+'</div></div>'}
+function patchLive(el,o){var sp=liveSpec(o);if(!sp.map)return false;var r=el.querySelector("[data-r]");
+ if(r){var f=sp.map.f,ps=posAt(f),ang=heading(sp.map),last=parseFloat(r.getAttribute("data-a"));
+  if(!isNaN(last)){while(ang-last>180)ang-=360;while(ang-last<-180)ang+=360}
+  r.setAttribute("data-a",ang.toFixed(1));r.style.transform="translate("+ps[0].toFixed(1)+"px,"+ps[1].toFixed(1)+"px) rotate("+ang.toFixed(1)+"deg)";
+  var cv=el.querySelector("[data-cov]");if(cv)cv.setAttribute("points",sp.map.mode==="back"?partPts(f,1):(sp.map.mode==="pick"||sp.map.mode==="deliver")?partPts(0,f):"")}
+ var pr=el.querySelector("[data-prog]");if(pr)pr.style.width=Math.round(sp.p*100)+"%";
+ var ln=el.querySelector("[data-line]");if(ln&&ln.textContent!==sp.line)ln.textContent=sp.line;return true}
+function liveRefresh(){Array.prototype.forEach.call(document.querySelectorAll(".livebox"),function(el){var o=byId(+el.getAttribute("data-oid"));if(!o)return;
+ if(el.getAttribute("data-st")===o.status&&patchLive(el,o))return;el.innerHTML=liveHtml(o);el.setAttribute("data-st",o.status)});boardRefresh()}
+function livebox(o){return '<div class="livebox" data-oid="'+o.id+'" data-st="'+o.status+'">'+liveHtml(o)+'</div>'}
+function visual(o){return OUT.indexOf(o.status)>=0?"":scene(o)}
+function payBox(o){return '<div class="qrbox"><div style="background:#fff;border-radius:8px;padding:6px;flex:none">'+mockQr(o.id,96)+'</div><div><b>สแกนจ่ายด้วย PromptPay (จำลอง)</b><div class="mut">ยอดชำระ '+money(calc(o).total)+' · ไม่ใช่การชำระเงินจริง ไม่มีการตัดเงิน</div></div></div>'}
+function riderCard(o){if(idx(o.status)<2)return '<div class="rcard">🛵 กำลังรอไรเดอร์รับงาน...</div>';
+ return '<div class="rcard">🛵 <b>พี่สมชาย</b> · ทะเบียน 1กข 1234 · '+RIDER_TXT[o.status]+'</div>'}
+function priceBox(o){if(!o.svc||o.tier===null||o.tier===undefined||(!o.machine&&!o.size))return '<div class="mut">เลือกประเภท ขนาด และราคาให้ครบเพื่อดูยอดรวม</div>';
+ var c=calc(o),cap=o.machine?machById(o.machine).cap:o.size,mn=o.machine?mName(o.machine)+' ':'';
+ return '<div class="tot"><span>'+SVCN[o.svc]+' '+DURTIME[o.svc][o.tier]+' นาที · '+mn+'('+cap+' กก.)</span><span>'+money(c.base)+'</span></div>'+
+  '<div class="tot"><span>ค่ารับส่ง (ไรเดอร์ประจำร้าน)</span><span>'+money(DELIVERY_FEE)+'</span></div>'+
+  '<div class="tot b"><span>ยอดสุทธิ</span><span>'+money(c.total)+'</span></div>'}
+function head(o){var done=idx(o.status)>=FLOW.length-1,sec=Math.round((o.t[o.t.length-1]-o.t[0])/1000);
+ return '<div class="row"><b>ออเดอร์ #'+o.id+' <span class="autotag">'+(o.auto?'● เล่นอัตโนมัติ':'')+'</span></b><span class="badge">ขั้น '+(idx(o.status)+1)+'/'+FLOW.length+' · '+FLOW[idx(o.status)][1]+'</span></div><div class="mut">'+shop(o.shop).name+' · '+mName(o.machine)+(done?' · เวลาจำลองรวม '+cum(o,FLOW.length-1)+' นาที':'')+'</div>'}
+function actionBtn(o,who){if(o.auto)return '<div class="mut" style="margin-top:8px">กำลังเล่นอัตโนมัติ...</div>';
+ var f=FLOW[idx(o.status)];
+ return f[2]===who?'<div style="margin-top:10px"><button class="btn" onclick="advance('+o.id+')">'+f[3]+'</button></div>':''}
+function speedBar(){var S=[[150,"เร็ว (~25 วินาที/ออเดอร์)"],[300,"ปกติ (~50 วินาที)"],[600,"ช้า (~100 วินาที)"]];
+ return '<div class="card"><div class="speed"><span class="mut">ความเร็วจำลอง:</span>'+S.map(function(s){return '<button class="tab'+(speed===s[0]?' on':'')+'" onclick="setSpeed('+s[0]+')">'+s[1]+'</button>'}).join("")+'</div></div>'}
+function machById(id){return MACH.filter(function(x){return x.id===id})[0]}
+function mName(id){var m=machById(id);return m?"เครื่อง "+m.n:"-"}
+function leg(){return Math.max(6,Math.round(SHOP.dist*5))}
+function etaLoad(){return 2+2+leg()+leg()}
+function gClock(min){return new Date(Date.now()+Math.ceil(min)*60000).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})}
+function washEndIn(o){var D=DURS(o),i=idx(o.status),L=idx("loading"),W=idx("washing");if(i>W)return 0;
+ var p=stepProgress(o),t=0,k;for(k=i;k<=W;k++)t+=D[FLOW[k][0]]*(k===i?(1-p):1);
+ if(i<L){var m=machById(o.machine),other=m&&m.busyUntil?Math.max(0,(m.busyUntil-Date.now())/speed):0,before=0;
+  for(k=i;k<L;k++)before+=D[FLOW[k][0]]*(k===i?(1-p):1);t+=Math.max(0,other-before)}
+ return t}
+function mState(m){if(m.broken)return {st:"maint",freeIn:Infinity};
+ var o=m.orderId&&byId(m.orderId);
+ if(o){var i=idx(o.status);if(i<idx("washing"))return {st:"reserved",freeIn:washEndIn(o)};if(i===idx("washing"))return {st:"running",freeIn:washEndIn(o),mine:true}}
+ var rem=m.busyUntil?(m.busyUntil-Date.now())/speed:0;
+ return rem>0?{st:"running",freeIn:rem}:{st:"free",freeIn:0}}
+function stLabel(s){return s.st==="free"?"ว่าง":s.st==="running"?(s.mine?"กำลังซักผ้าคุณ":"กำลังใช้งาน"):s.st==="reserved"?"จองแล้ว":"งดบริการ"}
+function stTime(s){return s.st==="free"?"ใช้ได้ทันที":s.st==="maint"?"ปิดซ่อมบำรุง":"ว่างอีก ~"+Math.max(1,Math.ceil(s.freeIn))+" นาที ("+gClock(s.freeIn)+")"}
+function canPick(m){var s=mState(m);return !m.broken&&m.cap===draft.size&&m.cap>=(+draft.qty||1)&&s.st!=="reserved"}
+function whyNot(m){var s=mState(m);return m.cap!==draft.size?"เลือกได้เฉพาะเครื่องขนาด "+draft.size+" กก.":m.broken?"เครื่องนี้งดบริการ":m.cap<(+draft.qty||1)?"ผ้าเกินความจุของเครื่อง ("+m.cap+" กก.)":s.st==="reserved"?"เครื่องนี้ถูกจองแล้ว":""}
+function mIcon(cap){var w=cap>=27?60:46;return '<svg class="mi" viewBox="-4 -2 70 80" width="'+w+'" height="'+Math.round(w*1.17)+'">'+defs()+washer(0,0,1,true,"")+'</svg>'}
+function mcard(m,sel,staff){var s=mState(m),dis=sel&&!canPick(m);
+ return '<div class="mc'+(s.st==="running"?' run':'')+(sel&&draft.machine===m.id?' on':'')+(dis?' dis':'')+'" data-m="'+m.id+'" data-sel="'+(sel?1:0)+'"'+(sel?' onclick="pickMachine(\''+m.id+'\')"':'')+'>'+mIcon(m.cap)+'<b>'+mName(m.id)+'</b><span class="mut">'+m.cap+' กก.</span>'+(sel?'<div class="mprice">'+money(mPrice(m))+'</div>':'')+'<span class="chip2 st-'+s.st+'" data-chip>'+stLabel(s)+'</span><div class="mut" data-time>'+stTime(s)+'</div>'+
+  (staff?'<button class="btn alt" style="padding:4px 8px;font-size:12px;margin-top:4px" onclick="toggleBroken(\''+m.id+'\')">'+(m.broken?'เปิดใช้เครื่อง':'แจ้งเครื่องเสีย')+'</button>':'')+'</div>'}
+function boardRefresh(){Array.prototype.forEach.call(document.querySelectorAll(".mc"),function(el){var m=machById(el.getAttribute("data-m"));if(!m)return;var s=mState(m),c=el.querySelector("[data-chip]"),t=el.querySelector("[data-time]");
+ c.className="chip2 st-"+s.st;c.textContent=stLabel(s);t.textContent=stTime(s);el.classList.toggle("run",s.st==="running");
+ if(el.getAttribute("data-sel")==="1")el.classList.toggle("dis",!canPick(m))});Array.prototype.forEach.call(document.querySelectorAll("[data-avail]"),function(e){e.textContent=availCount(+e.getAttribute("data-avail"))});var fc=document.querySelector("[data-freecnt]");if(fc){var n=0;MACH.forEach(function(m){if(mState(m).st==="free")n++});fc.textContent=n}}
+function initMachines(){var n=Date.now();machById("M2").busyUntil=n+25*speed;machById("M4").busyUntil=n+70*speed;machById("M5").busyUntil=n+40*speed}
+function seedQueue(){var n=Date.now();MACH.forEach(function(m){var o=m.orderId&&byId(m.orderId);if(m.broken||(o&&idx(o.status)<=idx("washing")))return;m.busyUntil=Math.random()<0.65?n+(10+Math.random()*80)*speed:null});render()}
+function toggleBroken(id){var m=machById(id),o=m.orderId&&byId(m.orderId);if(o&&idx(o.status)<=idx("washing")){alert("เครื่องนี้มีออเดอร์ใช้งานอยู่ ยังปิดไม่ได้");return}m.broken=!m.broken;render()}
+function pickMachine(id){var m=machById(id);if(!canPick(m)){draft.msg=whyNot(m);render();return}draft.machine=id;draft.msg="";render()}
+function availCount(cap){var n=0,t=0;MACH.forEach(function(m){if(m.cap===cap){t++;if(mState(m).st==="free")n++}});return n+"/"+t}
+function stepHead(n,t,on){return '<div class="stp'+(on?'':' lock')+'"><span class="sn">'+n+'</span><b>'+t+'</b></div>'}
+function customerView(){var q=+draft.qty||1,m=draft.machine?machById(draft.machine):null;
+ if(m&&(m.cap!==draft.size||m.cap<q||mState(m).st==="reserved"||m.broken)){draft.machine=null;m=null}
+ var r1=!!draft.svc,r2=r1&&!!draft.size,r3=r2&&draft.tier!==null,lock='<div class="mut lockmsg">ทำขั้นตอนก่อนหน้าให้เสร็จก่อน</div>';
+ var h=coverHtml(true)+speedBar()+'<div class="card"><b>จองเครื่อง · '+SHOP.name+'</b><div class="mut">ถังซัก-อบในเครื่องเดียว ไรเดอร์ประจำร้านไปรับ-ส่งผ้าถึงบ้าน · ★ '+SHOP.rating+'</div>';
+ h+=stepHead(1,"เลือกประเภทบริการ",true)+'<div class="tabs" style="margin:6px 0 0">'+Object.keys(SVCN).map(function(k){return '<button class="tab'+(draft.svc===k?' on':'')+'" onclick="draft.svc=\''+k+'\';render()">'+SVCN[k]+'</button>'}).join("")+'</div>';
+ h+=stepHead(2,"เลือกขนาดเครื่อง",r1);
+ h+=r1?'<div class="tabs" style="margin:6px 0 0">'+[27,17].map(function(c){return '<button class="tab'+(draft.size===c?' on':'')+'" style="text-align:center;line-height:1.3" onclick="draft.size='+c+';render()">'+c+' กก.<br><span style="font-size:11px">'+(c===27?2:4)+' เครื่อง · ว่าง <span data-avail="'+c+'">'+availCount(c)+'</span></span></button>'}).join("")+'</div>':lock;
+ h+=stepHead(3,(draft.svc==="dry"?"เลือกระยะเวลาอบ":draft.svc?"เลือกระยะเวลาซัก-อบ":"เลือกระยะเวลา")+" และราคา",r2);
+ h+=r2?'<div class="tabs" style="margin:6px 0 0">'+[0,1,2].map(function(t){return '<button class="tab'+(draft.tier===t?' on':'')+'" style="text-align:center;line-height:1.3" onclick="draft.tier='+t+';render()">'+DURTIME[draft.svc][t]+' นาที<br><span style="font-size:13px;font-weight:700">'+money(PRICE[draft.svc][draft.size][t])+'</span></button>'}).join("")+'</div>':lock;
+ h+=stepHead(4,"ปริมาณผ้าและเลือกเครื่อง",r3);
+ if(r3){var list=MACH.filter(function(x){return x.cap===draft.size}),sum='';
+  if(m){var s=mState(m),wait=Math.max(0,Math.ceil(s.freeIn-etaLoad()));
+   sum='<div class="rcard" style="margin-top:8px">🧺 จอง <b>'+mName(m.id)+'</b> ('+m.cap+' กก.) · ผ้าถึงร้านประมาณ '+gClock(etaLoad())+' · '+(wait>0?'เครื่องยังไม่ว่าง ต้องรอคิวอีก ~'+wait+' นาที หลังผ้าถึง':'เครื่องว่างทันเวลา เริ่มได้ทันที')+'</div>'}
+  h+='<label>ปริมาณผ้าโดยประมาณ (กก.) ไม่เกิน '+draft.size+'</label><input type="number" min="1" max="'+draft.size+'" value="'+draft.qty+'" onchange="draft.qty=this.value;render()">'+
+   (q>draft.size?'<div class="warn">ผ้าเกินความจุของเครื่องขนาดนี้ ให้ลดปริมาณหรือเลือกขนาดใหญ่ขึ้น</div>':'')+
+   '<label>เลือกเครื่อง (สถานะเรียลไทม์)</label><div class="mgrid">'+list.map(function(x){return mcard(x,true)}).join("")+'</div><div class="mut" style="margin-top:8px"><span class="chip2 st-free">ว่าง</span> <span class="chip2 st-running">กำลังใช้งาน</span> <span class="chip2 st-reserved">จองแล้ว</span> <span class="chip2 st-maint">งดบริการ</span></div>'+sum}
+ else h+=lock;
+ h+=(draft.msg?'<div class="warn">'+draft.msg+'</div>':'')+'<div style="margin-top:10px">'+priceBox({svc:draft.svc,size:draft.size,tier:draft.tier,machine:draft.machine})+'</div>'+
+  '<div class="row" style="margin-top:10px;justify-content:flex-start"><button class="btn" onclick="place(true)">▶ จองเครื่อง + เรียกไรเดอร์ (เล่นอัตโนมัติ)</button><button class="btn alt" onclick="place(false)">จองเครื่อง + เรียกไรเดอร์ (กดเอง)</button></div></div>';
+ if(!orders.length)h+='<div class="empty">ยังไม่มีออเดอร์</div>';
+ orders.forEach(function(o){var done=idx(o.status)>=FLOW.length-1;
+  h+='<div class="card">'+head(o)+visual(o)+livebox(o)+gmapLink(o,false)+riderCard(o)+timeline(o)+
+   (o.status==="delivered"?payBox(o):'')+
+   '<div style="margin-top:10px">'+priceBox(o)+'</div>'+actionBtn(o,"customer")+
+   (done?'':'<div style="margin-top:8px"><button class="btn alt" onclick="toggleAuto('+o.id+')">'+(o.auto?'⏸ หยุดเล่นอัตโนมัติ':'▶ เล่นอัตโนมัติจากขั้นนี้')+'</button></div>')+'</div>'});return h}
+function shopCover(){var i,r=rng(5),bub='',cl='',mach='',x=352,P0=[20,38],P1=[160,66],P2=[300,36],cols=["#ff8fa3","#ffd166","#8ecae6","#b8e0a0","#c9b6ff","#ffb38a"];
+ for(i=0;i<18;i++){var bx=r()*720,by=14+r()*130,br=3+r()*9;bub+='<circle cx="'+bx.toFixed(0)+'" cy="'+by.toFixed(0)+'" r="'+br.toFixed(1)+'" fill="#fff" opacity="'+(0.14+r()*0.22).toFixed(2)+'"/><circle cx="'+(bx-br*0.3).toFixed(1)+'" cy="'+(by-br*0.3).toFixed(1)+'" r="'+(br*0.25).toFixed(1)+'" fill="#fff" opacity=".55"/>'}
+ for(i=0;i<6;i++){var t=0.08+i*0.17,px=(1-t)*(1-t)*P0[0]+2*(1-t)*t*P1[0]+t*t*P2[0],py=(1-t)*(1-t)*P0[1]+2*(1-t)*t*P1[1]+t*t*P2[1],c=cols[i];
+  cl+=i%3===0?'<g transform="translate('+px.toFixed(1)+','+py.toFixed(1)+')"><path d="M-9 0 L-4 -3 L0 0 L4 -3 L9 0 L7 8 L4 6 L4 22 L-4 22 L-4 6 L-7 8 Z" fill="'+c+'"/><path d="M0 0 L4 -3 L9 0 L7 8 L4 6 L4 22 L0 22Z" fill="#000" opacity=".1"/></g>':
+     i%3===1?'<g transform="translate('+px.toFixed(1)+','+py.toFixed(1)+')"><rect x="-7" y="0" width="14" height="24" rx="1.5" fill="'+c+'"/><rect x="-7" y="17" width="14" height="2" fill="#fff" opacity=".6"/><rect x="-7" y="0" width="14" height="24" rx="1.5" fill="#000" opacity=".06"/></g>':
+     '<g transform="translate('+px.toFixed(1)+','+py.toFixed(1)+')"><path d="M-4 0 L4 0 L4 11 Q4 16 -1 16 Q-4 16 -4 12 Z" fill="'+c+'"/></g>'}
+ [[1,"#6c8ebf"],[1,"#6c8ebf"],[.85,"#c79f6c"],[.85,"#c79f6c"],[.85,"#c79f6c"],[.85,"#c79f6c"]].forEach(function(p){var h=70*p[0];mach+=washer(x,(172-h).toFixed(1),p[0],true,p[1]);x+=60*p[0]+6});
+ return '<svg viewBox="0 0 720 210" role="img" aria-label="ภาพปกร้านซักผ้า ตรงกมล ซัก-อบ-รีด">'+defs()+
+ '<defs><linearGradient id="gCover" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b5fd1"/><stop offset=".6" stop-color="#3a9bf0"/><stop offset="1" stop-color="#6fd3f7"/></linearGradient></defs>'+
+ '<rect width="720" height="210" fill="url(#gCover)"/>'+bub+
+ '<rect y="172" width="720" height="38" fill="url(#gFloor)"/><rect y="170" width="720" height="3" fill="#fff" opacity=".7"/>'+
+ '<path d="M20 38 Q160 66 300 36" stroke="#fff" stroke-width="1.6" fill="none" opacity=".85"/>'+cl+mach+
+ '<g transform="translate(96,201) scale(1.5)">'+basketSvg(0,0)+'</g><g transform="translate(176,199)">'+shadow(0,2,16,.25)+'<rect x="-2.5" y="-22" width="5" height="22" fill="#7a5230"/><circle cx="0" cy="-30" r="12" fill="url(#gTree)"/><circle cx="-8" cy="-23" r="7" fill="url(#gTree)"/><circle cx="8" cy="-24" r="7" fill="url(#gTree)"/></g>'+
+ '<g transform="translate(296,197) scale(.8)">'+scooterSvg(true,false)+'</g>'+
+ '<text x="26" y="112" font-size="29" font-weight="800" fill="#fff" stroke="#0a3b8c" stroke-opacity=".45" stroke-width="3.2" paint-order="stroke">ตรงกมล ซัก-อบ-รีด</text>'+
+ '<text x="27" y="135" font-size="14" font-weight="600" fill="#eaf6ff">ซัก-อบในเครื่องเดียว</text><text x="27" y="153" font-size="14" font-weight="600" fill="#eaf6ff">ไรเดอร์ประจำร้านรับ-ส่งถึงบ้าน</text>'+
+ '<rect width="720" height="210" fill="url(#gVig)" pointer-events="none"/></svg>'}
+function coverHtml(c){var free=0;MACH.forEach(function(m){if(mState(m).st==="free")free++});
+ return '<div class="cover">'+shopCover()+'<div class="cchips"><span class="cc">★ '+SHOP.rating+'</span><span class="cc">เครื่องว่าง <b data-freecnt>'+free+'</b>/'+MACH.length+'</span><span class="cc">'+(c?'ออเดอร์ของคุณ':'ออเดอร์ทั้งหมด')+' <b>'+orders.length+'</b></span><span class="cc">🛵 ไรเดอร์ประจำร้าน: พี่สมชาย</span></div></div>'}
+function staffView(){return coverHtml()+'<div class="card"><b>กระดานเครื่องซักของร้าน</b><div class="mut">พนักงานแจ้งเครื่องเสีย/เปิดใช้ได้ และจำลองลูกค้าอื่นมาใช้เครื่องเพื่อทดสอบการรอคิว</div><div class="mgrid" style="margin-top:8px">'+MACH.map(function(x){return mcard(x,false,true)}).join("")+'</div><div style="margin-top:10px"><button class="btn alt" onclick="seedQueue()">🔄 จำลองคิวลูกค้าอื่นใหม่</button></div></div>'+queueView("staff","งานของพนักงานร้าน")}
+function queueView(who,title){var list=orders.filter(function(o){return FLOW[idx(o.status)][2]===who});
+ var h='<div class="card"><b>'+title+'</b><div class="mut">งานที่รอคุณดำเนินการ: '+list.length+' รายการ (ออเดอร์ที่กำลังเล่นอัตโนมัติจะเดินเองและขึ้นที่นี่ชั่วคราวทุกขั้น)</div></div>';
+ if(!orders.length)h+='<div class="empty">ยังไม่มีออเดอร์ ลองสั่งจากฝั่งลูกค้าก่อน</div>';
+ else if(!list.length)h+='<div class="empty">ไม่มีงานค้างในตอนนี้</div>';
+ list.forEach(function(o){h+='<div class="card">'+head(o)+visual(o)+livebox(o)+gmapLink(o,who==="driver")+'<div class="mut" style="margin-top:6px">'+priceBox(o)+'</div>'+actionBtn(o,who)+'</div>'});return h}
+function adminView(){var done=orders.filter(function(o){return o.status==="completed"}),gmv=0,fee=0;
+ done.forEach(function(o){gmv+=fin(o).total;fee+=DELIVERY_FEE});
+ var free=0,run=0;MACH.forEach(function(m){var s=mState(m);if(s.st==="free")free++;if(s.st==="running"||s.st==="reserved")run++});
+ var h=coverHtml()+'<div class="grid"><div class="card"><div class="mut">ออเดอร์ทั้งหมด</div><div class="stat">'+orders.length+'</div></div>'+
+ '<div class="card"><div class="mut">ยอดขายที่ปิดแล้ว (จำลอง)</div><div class="stat">'+money(gmv)+'</div></div>'+
+ '<div class="card"><div class="mut">ค่ารับส่งที่เก็บได้</div><div class="stat">'+money(fee)+'</div></div>'+
+ '<div class="card"><div class="mut">เครื่องซัก ว่าง / ใช้งานหรือจอง</div><div class="stat">'+free+' / '+run+'</div></div></div>';
+ h+='<div class="card"><b>ออเดอร์ทั้งหมด</b>';
+ if(!orders.length)h+='<div class="empty">ยังไม่มีออเดอร์</div>';
+ orders.forEach(function(o){h+='<div class="row" style="padding:8px 0;border-top:1px solid var(--bd)"><span>#'+o.id+' · '+mName(o.machine)+'</span><span class="badge">ขั้น '+(idx(o.status)+1)+'/'+FLOW.length+' · '+FLOW[idx(o.status)][1]+'</span></div>'});
+ return h+'</div>'}
+function render(){tabs();var v=document.getElementById("view");
+ v.innerHTML=role==="customer"?customerView():role==="staff"?staffView():role==="driver"?queueView("driver","งานของไรเดอร์ประจำร้าน"):adminView();
+}
+initMachines();startTimer();render();
+</script>
+</body>
+</html>

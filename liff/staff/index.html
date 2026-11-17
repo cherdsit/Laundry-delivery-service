@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>พนักงาน · ตรงกมล ซัก-อบ-รีด</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--ok:#1e9e5a;--bad:#c62828;--warn:#c77700;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--ok:#4cc68a;--bad:#ff7b7b;--warn:#f0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:820px;margin:0 auto;padding:14px}
+.hero{background:linear-gradient(135deg,#7c3aed,#4f8bff);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:12px}.hero h1{margin:0;font-size:19px}.hero div{font-size:13px;opacity:.92}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}.tabs{margin-bottom:12px}
+.tab,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:10px 15px;border-radius:999px;cursor:pointer;font-size:15px;font-family:inherit}.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:10px}.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}.btn.ok{background:var(--ok)}.btn[disabled]{opacity:.5}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.mut{color:var(--mut);font-size:13px}.err{color:var(--bad);font-size:14px;margin-top:6px}h2{font-size:15px;margin:14px 0 8px}
+.chip{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:600;display:inline-block}.s-free{background:rgba(46,204,113,.2);color:var(--ok)}.s-running{background:rgba(240,176,80,.24);color:var(--warn)}.s-reserved{background:rgba(26,115,232,.2);color:var(--pri)}.s-maint{background:rgba(198,40,40,.2);color:var(--bad)}.s-st{background:rgba(124,58,237,.16);color:#7c3aed}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.mc{border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--card);text-align:center}
+input,select{padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px;font-family:inherit}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90%;display:none;z-index:9}
+.demo{background:#fff3cd;color:#664d03;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card">กำลังเข้าสู่ระบบ...</div></div>
+<div id="toast" role="status"></div>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== ตั้งค่า (ใช้ anon key เท่านั้น) =====
+var CONFIG = { SUPABASE_URL: "https://YOUR-PROJECT.supabase.co", SUPABASE_ANON_KEY: "YOUR-ANON-KEY", LIFF_ID: "YOUR-LIFF-ID", LOGIN_FUNCTION_URL: "https://YOUR-PROJECT.supabase.co/functions/v1/line-login" };
+var MOCK = /YOUR-/.test(CONFIG.SUPABASE_URL) || new URLSearchParams(location.search).get("mock") === "1";
+
+var STATUS = { booked:"รอไรเดอร์", driver_assigned:"ไรเดอร์รับงานแล้ว", picking_up:"ไรเดอร์ไปรับผ้า", picked_up:"ผ้ากำลังมาถึงร้าน", loading:"รอใส่ผ้าลงเครื่อง", washing:"เครื่องกำลังทำงาน", ready:"เสร็จ รอไรเดอร์ส่ง", out_for_delivery:"กำลังนำส่ง", delivered:"ส่งแล้ว รอชำระเงิน", completed:"เสร็จสิ้น", cancelled:"ยกเลิก" };
+var ACTION = { picked_up:"ผ้าถึงร้านแล้ว", loading:"ใส่ผ้าแล้ว เริ่มเครื่อง", washing:"เครื่องทำงานเสร็จแล้ว" };
+var STATE = { free:"ว่าง", running:"กำลังใช้งาน", reserved:"จองแล้ว", maint:"งดบริการ" };
+var SVC = { washdry:"ซัก-อบ", dry:"อบอย่างเดียว" };
+var ERR_TH = [["still in use","เครื่องนี้ยังมีออเดอร์ก่อนหน้าใช้อยู่ ต้องรอให้เสร็จก่อน"],["reserved or in use","เครื่องนี้ถูกจองหรือใช้งานอยู่ในช่วงเวลานั้น"],["invalid minutes","จำนวนนาทีไม่ถูกต้อง (1-240)"],["machine unavailable","เครื่องนี้ไม่พร้อมใช้งาน"],["staff only","บัญชีนี้ไม่ใช่พนักงาน"],["not allowed","ทำรายการนี้ไม่ได้"],["cannot advance","ออเดอร์นี้เปลี่ยนสถานะไปแล้ว"],["walk-in booking not found","ไม่พบรายการนี้แล้ว"]];
+
+var S = { tab:"work", role:"staff", name:"", orders:[], board:[], walkins:[], people:{}, busy:false, wi:{ machine:"", minutes:40 }, msg:"" };
+var api = null;
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
+function money(s) { return "฿" + (s / 100).toLocaleString("th-TH", { maximumFractionDigits: 2 }); }
+function clock(t) { return new Date(t).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" }); }
+function thErr(e) { var m = String((e && e.message) || e); for (var i = 0; i < ERR_TH.length; i++) if (m.toLowerCase().indexOf(ERR_TH[i][0]) >= 0) return ERR_TH[i][1]; return "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"; }
+function toast(t) { var el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = "none"; }, 3500); }
+
+function realApi(sb) {
+  var one = function (r) { if (r.error) throw r.error; return r.data; };
+  return {
+    me: function () { return sb.auth.getUser().then(function (u) { return sb.from("profiles").select("role,display_name").eq("id", u.data.user.id).single().then(one); }); },
+    board: function () { return sb.rpc("get_machine_board").then(one); },
+    walkins: function () { return sb.rpc("staff_walkins").then(one); },
+    orders: function () { return sb.from("orders").select("id,status,service,capacity_kg,duration_min,est_kg,total_satang,machine_id,customer_id,created_at,machines(name)").order("created_at", { ascending: false }).limit(60).then(one); },
+    people: function () { return sb.from("profiles").select("id,display_name,phone").limit(300).then(one); },
+    advance: function (id) { return sb.rpc("advance_order", { p_order_id: id }).then(one); },
+    startWalkin: function (m, mins) { return sb.rpc("staff_start_walkin", { p_machine: m, p_minutes: mins }).then(one); },
+    endWalkin: function (id) { return sb.rpc("staff_end_walkin", { p_booking: id }).then(one); },
+    subscribe: function (cb) { var ch = sb.channel("staff-orders").on("postgres_changes", { event: "*", schema: "public", table: "orders" }, cb).subscribe(); return function () { sb.removeChannel(ch); }; }
+  };
+}
+function mockApi() {
+  var now = Date.now(), iso = function (m) { return new Date(now - m * 60000).toISOString(); };
+  var O = [{ id: 3001, status: "picked_up", service: "dry", capacity_kg: 17, duration_min: 30, est_kg: 6, total_satang: 6000, machine_id: 3, customer_id: "c1", created_at: iso(30), machines: { name: "เครื่อง 3" } },
+           { id: 3002, status: "loading", service: "washdry", capacity_kg: 17, duration_min: 90, est_kg: 9, total_satang: 16000, machine_id: 4, customer_id: "c2", created_at: iso(50), machines: { name: "เครื่อง 4" } },
+           { id: 3003, status: "washing", service: "washdry", capacity_kg: 27, duration_min: 60, est_kg: 15, total_satang: 16000, machine_id: 1, customer_id: "c1", created_at: iso(90), machines: { name: "เครื่อง 1" } },
+           { id: 3004, status: "driver_assigned", service: "dry", capacity_kg: 17, duration_min: 45, est_kg: 5, total_satang: 8000, machine_id: 5, customer_id: "c2", created_at: iso(5), machines: { name: "เครื่อง 5" } }];
+  var W = [], wid = 70, M = [["เครื่อง 1", 27], ["เครื่อง 2", 27], ["เครื่อง 3", 17], ["เครื่อง 4", 17], ["เครื่อง 5", 17], ["เครื่อง 6", 17]];
+  var FLOW = ["picked_up", "loading", "washing", "ready"];
+  return {
+    me: function () { return Promise.resolve({ role: "staff", display_name: "พนักงานทดลอง" }); },
+    board: function () { return Promise.resolve(M.map(function (m, i) { var id = i + 1, act = O.filter(function (o) { return o.machine_id === id && ["completed", "cancelled", "ready", "out_for_delivery", "delivered"].indexOf(o.status) < 0; })[0], w = W.filter(function (x) { return x.machine_id === id; })[0];
+      return { machine_id: id, name: m[0], capacity_kg: m[1], state: id === 6 ? "maint" : (w || (act && act.status === "washing")) ? "running" : act ? "reserved" : "free", free_in_min: w ? Math.ceil((new Date(w.ends_at) - Date.now()) / 60000) : act ? (act.status === "washing" ? 40 : 60) : 0, mine: false }; })); },
+    walkins: function () { return Promise.resolve(W.map(function (w) { return Object.assign({}, w); })); },
+    orders: function () { return Promise.resolve(O.map(function (o) { return Object.assign({}, o); })); },
+    people: function () { return Promise.resolve([{ id: "c1", display_name: "คุณสมชาย", phone: "081-111-2222" }, { id: "c2", display_name: "คุณมาลี", phone: null }]); },
+    advance: function (id) { var o = O.filter(function (x) { return x.id === id; })[0], i = FLOW.indexOf(o.status); if (i < 0 || i > 2) return Promise.reject(new Error("cannot advance")); if (o.status === "picked_up" && O.some(function (x) { return x !== o && x.machine_id === o.machine_id && x.status === "washing"; })) return Promise.reject(new Error("machine still in use by a previous booking")); o.status = FLOW[i + 1]; return Promise.resolve(o.status); },
+    startWalkin: function (m, mins) { if (!(mins > 0 && mins <= 240)) return Promise.reject(new Error("invalid minutes")); if (m === 6) return Promise.reject(new Error("machine unavailable")); if (O.some(function (o) { return o.machine_id === m && o.status === "loading"; }) || W.some(function (w) { return w.machine_id === m; })) return Promise.reject(new Error("machine is reserved or in use during that time")); W.push({ booking_id: ++wid, machine_id: m, started_at: new Date().toISOString(), ends_at: new Date(Date.now() + mins * 60000).toISOString() }); return Promise.resolve(wid); },
+    endWalkin: function (id) { var n = W.length; W = W.filter(function (w) { return w.booking_id !== id; }); return W.length === n ? Promise.reject(new Error("walk-in booking not found")) : Promise.resolve(); },
+    subscribe: function () { return function () {}; }
+  };
+}
+
+// ===== หน้าจอ =====
+function who(o) { var p = S.people[o.customer_id]; return p ? p.display_name || "ลูกค้า" : "ลูกค้า"; }
+function ordCard(o, withAct) {
+  var h = '<div class="card"><div class="row between"><b>ออเดอร์ #' + o.id + '</b><span class="chip s-st">' + esc(STATUS[o.status] || o.status) + '</span></div>';
+  h += '<div style="margin-top:4px">👤 ' + esc(who(o)) + (S.people[o.customer_id] && S.people[o.customer_id].phone ? ' · ' + esc(S.people[o.customer_id].phone) : "") + '</div>';
+  h += '<div class="mut">' + esc(o.machines && o.machines.name) + ' (' + o.capacity_kg + ' กก.) · ' + esc(SVC[o.service] || o.service) + ' ' + o.duration_min + ' นาที · ผ้า ~' + o.est_kg + ' กก. · ' + money(o.total_satang) + '</div>';
+  if (withAct && ACTION[o.status]) h += '<div style="margin-top:10px"><button class="btn' + (o.status === "washing" ? " ok" : "") + '" data-act="next" data-v="' + o.id + '"' + (S.busy ? " disabled" : "") + '>' + ACTION[o.status] + '</button></div>';
+  return h + '</div>';
+}
+function workHtml() {
+  var todo = S.orders.filter(function (o) { return ACTION[o.status]; }).sort(function (a, b) { return a.id - b.id; });
+  var coming = S.orders.filter(function (o) { return ["booked", "driver_assigned", "picking_up"].indexOf(o.status) >= 0; });
+  var h = '<h2>ต้องทำที่ร้าน (' + todo.length + ')</h2>' + (todo.length ? todo.map(function (o) { return ordCard(o, true); }).join("") : '<div class="card mut">ไม่มีงานค้างที่ร้านตอนนี้</div>');
+  h += '<h2>กำลังเดินทางมา / รอไรเดอร์ (' + coming.length + ')</h2>' + (coming.length ? coming.map(function (o) { return ordCard(o, false); }).join("") : '<div class="card mut">ไม่มี</div>');
+  return h;
+}
+function machHtml() {
+  var h = '<div class="mgrid">' + S.board.map(function (m) {
+    var o = S.orders.filter(function (x) { return x.machine_id === m.machine_id && ["booked", "driver_assigned", "picking_up", "picked_up", "loading", "washing"].indexOf(x.status) >= 0; }).sort(function (a, b) { return a.id - b.id; });
+    return '<div class="mc"><b>' + esc(m.name) + '</b><div class="mut">' + m.capacity_kg + ' กก.</div><span class="chip s-' + esc(m.state) + '">' + STATE[m.state] + '</span><div class="mut">' + (m.state === "free" ? "ว่าง" : m.state === "maint" ? "งดบริการ" : "ว่างอีก ~" + Math.max(1, m.free_in_min) + " นาที") + '</div>' + (o.length ? '<div class="mut">ออเดอร์ ' + o.map(function (x) { return "#" + x.id; }).join(", ") + '</div>' : "") + '</div>';
+  }).join("") + '</div>';
+  h += '<h2>ลูกค้าหน้าร้าน (walk-in)</h2><div class="card"><div class="mut">บันทึกเมื่อมีลูกค้าใช้เครื่องเองหน้าร้าน เพื่อให้ระบบจองไม่ชนกัน</div><div class="row" style="margin-top:8px"><select data-in="wm"><option value="">เลือกเครื่อง</option>' + S.board.filter(function (m) { return m.state !== "maint"; }).map(function (m) { return '<option value="' + m.machine_id + '"' + (String(S.wi.machine) === String(m.machine_id) ? " selected" : "") + '>' + esc(m.name) + ' (' + m.capacity_kg + ' กก.)</option>'; }).join("") + '</select><input type="number" min="1" max="240" data-in="wt" value="' + esc(S.wi.minutes) + '" style="width:90px"> นาที <button class="btn" data-act="wstart">เริ่ม</button></div>' + (S.msg ? '<div class="err">' + esc(S.msg) + '</div>' : "");
+  h += S.walkins.length ? '<ul style="padding-left:18px">' + S.walkins.map(function (w) { var m = S.board.filter(function (x) { return x.machine_id === w.machine_id; })[0]; return '<li style="margin:8px 0">' + esc(m ? m.name : "เครื่อง " + w.machine_id) + ' · เริ่ม ' + clock(w.started_at) + ' · คาดว่าเสร็จ ' + clock(w.ends_at) + ' <button class="btn alt" data-act="wend" data-v="' + w.booking_id + '">จบการใช้งาน</button></li>'; }).join("") + '</ul>' : '<div class="mut" style="margin-top:8px">ไม่มีลูกค้าหน้าร้านตอนนี้</div>';
+  return h + '</div>';
+}
+function allHtml() { return S.orders.length ? S.orders.map(function (o) { return '<div class="card"><div class="row between"><span><b>#' + o.id + '</b> · ' + esc(who(o)) + ' · ' + esc(o.machines && o.machines.name) + '</span><span class="chip s-st">' + esc(STATUS[o.status] || o.status) + '</span></div><div class="mut">' + money(o.total_satang) + ' · ' + clock(o.created_at) + '</div></div>'; }).join("") : '<div class="card mut">ยังไม่มีออเดอร์</div>'; }
+function render() {
+  var h = '<div class="hero"><h1>พนักงาน · ตรงกมล ซัก-อบ-รีด</h1><div>' + esc(S.name || "") + '</div></div>' + (MOCK ? '<div class="demo">โหมดทดลอง: ข้อมูลจำลองในเบราว์เซอร์ ไม่ได้ต่อระบบจริง</div>' : "");
+  if (S.role !== "staff" && S.role !== "owner") { $("app").innerHTML = h + '<div class="card"><b>บัญชีนี้ไม่ได้เป็นพนักงาน</b><div class="mut">ให้เจ้าของร้านตั้งบทบาทให้ แล้วเปิดหน้านี้ใหม่</div></div>'; return; }
+  var n = S.orders.filter(function (o) { return ACTION[o.status]; }).length;
+  h += '<div class="row tabs"><button class="tab' + (S.tab === "work" ? " on" : "") + '" data-act="tab" data-v="work">งานในร้าน (' + n + ')</button><button class="tab' + (S.tab === "mach" ? " on" : "") + '" data-act="tab" data-v="mach">เครื่อง</button><button class="tab' + (S.tab === "all" ? " on" : "") + '" data-act="tab" data-v="all">ออเดอร์ทั้งหมด</button></div>';
+  $("app").innerHTML = h + (S.tab === "work" ? workHtml() : S.tab === "mach" ? machHtml() : allHtml());
+}
+
+// ===== การทำงาน =====
+function reload() { return Promise.all([api.orders(), api.board(), api.walkins(), api.people()]).then(function (r) { S.orders = r[0]; S.board = r[1]; S.walkins = r[2]; S.people = {}; r[3].forEach(function (p) { S.people[p.id] = p; }); if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) render(); }); }
+function guard(fn) { if (S.busy) return Promise.resolve(); S.busy = true; render(); return fn().then(function () { S.busy = false; return reload(); }, function (e) { S.busy = false; toast(thErr(e)); return reload().catch(function () { render(); }); }); }
+function act(a, v) {
+  if (a === "tab") { S.tab = v; S.msg = ""; return render(); }
+  if (a === "next") return guard(function () { return api.advance(Number(v)).then(function (st) { toast("อัปเดตเป็น: " + (STATUS[st] || st)); }); });
+  if (a === "wstart") {
+    var m = Number(S.wi.machine), mins = Number(S.wi.minutes);
+    if (!m) { S.msg = "เลือกเครื่องก่อน"; return render(); }
+    if (!(mins >= 1 && mins <= 240)) { S.msg = "จำนวนนาทีต้องอยู่ระหว่าง 1-240"; return render(); }
+    S.msg = ""; return guard(function () { return api.startWalkin(m, mins).then(function () { toast("บันทึกลูกค้าหน้าร้านแล้ว"); }); });
+  }
+  if (a === "wend") return guard(function () { return api.endWalkin(Number(v)).then(function () { toast("จบการใช้งานแล้ว"); }); });
+}
+document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-act]"); if (t && !t.disabled) act(t.getAttribute("data-act"), t.getAttribute("data-v")); });
+document.addEventListener("input", function (e) { var k = e.target.getAttribute && e.target.getAttribute("data-in"); if (k === "wm") S.wi.machine = e.target.value; else if (k === "wt") S.wi.minutes = e.target.value; });
+
+async function signInWithLine(o) {   // เหมือน liff/auth.js
+  if (!o.liff.isLoggedIn()) { o.liff.login(); return { status: "redirecting" }; }
+  var idToken = o.liff.getIDToken(); if (!idToken) throw new Error("no_id_token: add the openid scope to the LIFF app");
+  var res = await o.fetchFn(o.functionUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: o.anonKey, Authorization: "Bearer " + o.anonKey }, body: JSON.stringify({ id_token: idToken }) });
+  if (res.status === 401) { o.liff.logout(); o.liff.login(); return { status: "relogin" }; }
+  if (!res.ok) throw new Error("login_failed_" + res.status);
+  var j = await res.json(), r = await o.supabase.auth.verifyOtp({ token_hash: j.token_hash, type: j.type }); if (r.error) throw r.error;
+  return { status: "ok", session: r.data.session };
+}
+async function start() {
+  try {
+    if (MOCK) api = mockApi();
+    else {
+      await liff.init({ liffId: CONFIG.LIFF_ID });
+      var sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+      var r = await signInWithLine({ liff: liff, supabase: sb, functionUrl: CONFIG.LOGIN_FUNCTION_URL, anonKey: CONFIG.SUPABASE_ANON_KEY, fetchFn: fetch.bind(window) });
+      if (r.status !== "ok") return;
+      api = realApi(sb);
+    }
+    var me = await api.me(); S.role = me.role; S.name = me.display_name || "";
+    if (S.role !== "staff" && S.role !== "owner") return render();
+    await reload(); render();
+    api.subscribe(function () { reload().catch(function () {}); });
+    setInterval(function () { if (!S.busy) reload().catch(function () {}); }, 8000);
+  } catch (e) {
+    $("app").innerHTML = '<div class="card"><b>เข้าสู่ระบบไม่สำเร็จ</b><div class="err">' + esc(String(e && e.message || e)) + '</div><div class="mut">ลองปิดแล้วเปิดใหม่จากลิงก์ใน LINE</div></div>';
+  }
+}
+start();
+</script>
+</body>
+</html>
