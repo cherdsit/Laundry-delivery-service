@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>เจ้าของร้าน · ตรงกมล ซัก-อบ-รีด</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--ok:#1e9e5a;--bad:#c62828;--warn:#c77700;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--ok:#4cc68a;--bad:#ff7b7b;--warn:#f0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:860px;margin:0 auto;padding:14px}
+.hero{background:linear-gradient(135deg,#b45309,#f59e0b);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:12px}.hero h1{margin:0;font-size:19px}.hero div{font-size:13px;opacity:.95}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}.tabs{margin-bottom:12px}
+.tab,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:9px 14px;border-radius:999px;cursor:pointer;font-size:14px;font-family:inherit}.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:10px}.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}.btn.bad{background:transparent;color:var(--bad);border:1px solid var(--bad)}.btn[disabled]{opacity:.5}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.mut{color:var(--mut);font-size:13px}.err{color:var(--bad);font-size:14px;margin-top:6px}h2{font-size:15px;margin:14px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{font-size:22px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;border-bottom:1px solid var(--bd);text-align:left}td.n{text-align:right;font-variant-numeric:tabular-nums}
+input,select{padding:8px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:14px;font-family:inherit;width:100%}td input{width:90px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.chip{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:600}.on-c{background:rgba(46,204,113,.2);color:var(--ok)}.off-c{background:rgba(198,40,40,.2);color:var(--bad)}.att{background:rgba(240,176,80,.2);color:var(--warn);border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:14px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90%;display:none;z-index:9}
+.demo{background:#fff3cd;color:#664d03;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card">กำลังเข้าสู่ระบบ...</div></div>
+<div id="toast" role="status"></div>
+<script>
+// ===== ตั้งค่า (ใช้ anon key เท่านั้น) =====
+var CONFIG = { SUPABASE_URL: "https://YOUR-PROJECT.supabase.co", SUPABASE_ANON_KEY: "YOUR-ANON-KEY", LIFF_ID: "YOUR-LIFF-ID", LOGIN_FUNCTION_URL: "https://YOUR-PROJECT.supabase.co/functions/v1/line-login" };
+var MOCK = /YOUR-/.test(CONFIG.SUPABASE_URL) || new URLSearchParams(location.search).get("mock") === "1";
+var SVC = { washdry: "ซัก-อบ", dry: "อบอย่างเดียว" };
+var ROLE = { customer: "ลูกค้า", rider: "ไรเดอร์", staff: "พนักงาน", owner: "เจ้าของ" };
+var ERR_TH = [["owner only","บัญชีนี้ไม่ใช่เจ้าของร้าน"],["active bookings","เครื่องนี้ยังมีการจองอยู่ ปิดไม่ได้"],["own role","เปลี่ยนบทบาทของตัวเองไม่ได้"],["user not found","ไม่พบผู้ใช้นี้"],["shop name required","กรุณาใส่ชื่อร้าน"],["invalid coordinates","พิกัดไม่ถูกต้อง"],["invalid delivery fee","ค่ารับส่งไม่ถูกต้อง (0-1,000 บาท)"],["invalid order limit","จำนวนออเดอร์สูงสุดต่อลูกค้าต้องอยู่ระหว่าง 1-20"],["unknown service option","ไม่พบตัวเลือกราคานี้"]];
+
+var S = { tab: "sum", role: "owner", name: "", sum: [], att: { stuck_notifications: 0, payments_to_review: 0, long_unpaid: 0 }, board: [], machines: [], prices: [], people: [], settings: null, edits: {}, form: null, busy: false, msg: "" };
+var api = null;
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
+function money(s) { return "฿" + (Number(s) / 100).toLocaleString("th-TH", { maximumFractionDigits: 2 }); }
+function thErr(e) { var m = String((e && e.message) || e); for (var i = 0; i < ERR_TH.length; i++) if (m.toLowerCase().indexOf(ERR_TH[i][0]) >= 0) return ERR_TH[i][1]; return "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"; }
+function toast(t) { var el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = "none"; }, 3500); }
+
+function realApi(sb) {
+  var one = function (r) { if (r.error) throw r.error; return r.data; };
+  return {
+    me: function () { return sb.auth.getUser().then(function (u) { return sb.from("profiles").select("role,display_name").eq("id", u.data.user.id).single().then(one); }); },
+    summary: function () { return sb.rpc("owner_summary", { p_days: 14 }).then(one); },
+    attention: function () { return sb.rpc("owner_attention").then(one).then(function (d) { return d[0]; }); },
+    board: function () { return sb.rpc("get_machine_board").then(one); },
+    machines: function () { return sb.from("machines").select("id,name,capacity_kg,is_active").order("id").then(one); },
+    prices: function () { return sb.from("service_prices").select("service,capacity_kg,tier,duration_min,price_satang").then(one); },
+    people: function () { return sb.rpc("owner_list_people").then(one); },
+    settings: function () { return sb.from("shop_settings").select("name,address_text,lat,lng,delivery_fee_satang,require_photos,max_active_orders_per_customer").eq("id", 1).single().then(one); },
+    setMachine: function (id, on) { return sb.rpc("owner_set_machine_active", { p_machine: id, p_active: on }).then(one); },
+    setPrice: function (p) { return sb.rpc("owner_update_price", { p_service: p.service, p_capacity: p.capacity_kg, p_tier: p.tier, p_duration: p.duration_min, p_price_satang: p.price_satang }).then(one); },
+    setRole: function (id, role) { return sb.rpc("owner_set_role", { p_user: id, p_role: role }).then(one); },
+    saveSettings: function (s) { return sb.rpc("owner_update_settings", { p_name: s.name, p_address: s.address_text, p_lat: s.lat, p_lng: s.lng, p_fee_satang: s.delivery_fee_satang, p_require_photos: s.require_photos, p_max_active: s.max_active_orders_per_customer }).then(one); }
+  };
+}
+function mockApi() {
+  var M = [[1, "เครื่อง 1", 27, true], [2, "เครื่อง 2", 27, true], [3, "เครื่อง 3", 17, true], [4, "เครื่อง 4", 17, true], [5, "เครื่อง 5", 17, true], [6, "เครื่อง 6", 17, true]].map(function (m) { return { id: m[0], name: m[1], capacity_kg: m[2], is_active: m[3] }; });
+  var P = [["washdry",27,1,60,12000],["washdry",27,2,90,14000],["washdry",27,3,120,16000],["washdry",17,1,60,10000],["washdry",17,2,90,12000],["washdry",17,3,120,14000],["dry",27,1,30,3000],["dry",27,2,45,5000],["dry",27,3,60,7000],["dry",17,1,30,2000],["dry",17,2,45,4000],["dry",17,3,60,6000]].map(function (r) { return { service: r[0], capacity_kg: r[1], tier: r[2], duration_min: r[3], price_satang: r[4] }; });
+  var people = [{ id: "o1", display_name: "เจ้าของทดลอง", role: "owner", phone: null, has_line: true, created_at: "2026-11-01T00:00:00Z" }, { id: "u2", display_name: "คุณสมชาย", role: "rider", phone: "081-111-2222", has_line: true, created_at: "2026-11-05T00:00:00Z" }, { id: "u3", display_name: "คุณมาลี", role: "customer", phone: null, has_line: false, created_at: "2026-11-09T00:00:00Z" }];
+  var st = { name: "ตรงกมล ซัก-อบ-รีด", address_text: "ที่อยู่ร้าน (ตัวอย่าง)", lat: 13.7563, lng: 100.5018, delivery_fee_satang: 4000, require_photos: false, max_active_orders_per_customer: 3 };
+  var days = []; for (var i = 0; i < 14; i++) { var d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10); days.push({ day: d, orders: i === 0 ? 5 : (i % 3 ? 7 - (i % 4) : 0), completed: i === 0 ? 2 : (i % 3 ? 5 - (i % 4) : 0), cancelled: i % 5 === 0 ? 1 : 0, revenue_satang: i === 0 ? 31000 : (i % 3 ? 52000 - i * 2500 : 0) }); }
+  return {
+    me: function () { return Promise.resolve({ role: "owner", display_name: "เจ้าของทดลอง" }); },
+    summary: function () { return Promise.resolve(days); },
+    attention: function () { return Promise.resolve({ stuck_notifications: 0, payments_to_review: 1, long_unpaid: 0 }); },
+    board: function () { return Promise.resolve(M.map(function (m) { return { machine_id: m.id, name: m.name, capacity_kg: m.capacity_kg, state: m.is_active ? "free" : "maint", free_in_min: 0, mine: false }; })); },
+    machines: function () { return Promise.resolve(M.map(function (m) { return Object.assign({}, m); })); },
+    prices: function () { return Promise.resolve(P.map(function (p) { return Object.assign({}, p); })); },
+    people: function () { return Promise.resolve(people.map(function (p) { return Object.assign({}, p); })); },
+    settings: function () { return Promise.resolve(Object.assign({}, st)); },
+    setMachine: function (id, on) { if (!on && id === 4) return Promise.reject(new Error("machine has active bookings")); M.filter(function (m) { return m.id === id; })[0].is_active = on; return Promise.resolve(); },
+    setPrice: function (p) { var r = P.filter(function (x) { return x.service === p.service && x.capacity_kg === p.capacity_kg && x.tier === p.tier; })[0]; if (!r) return Promise.reject(new Error("unknown service option")); r.duration_min = p.duration_min; r.price_satang = p.price_satang; return Promise.resolve(); },
+    setRole: function (id, role) { if (id === "o1") return Promise.reject(new Error("cannot change your own role")); people.filter(function (p) { return p.id === id; })[0].role = role; return Promise.resolve(); },
+    saveSettings: function (s) { if (!String(s.name).trim()) return Promise.reject(new Error("shop name required")); Object.assign(st, s); return Promise.resolve(); }
+  };
+}
+
+// ===== หน้าจอ =====
+function sumHtml() {
+  var t = S.sum[0] || { orders: 0, completed: 0, cancelled: 0, revenue_satang: 0 }, week = S.sum.slice(0, 7), rev7 = week.reduce(function (a, d) { return a + Number(d.revenue_satang); }, 0), a = S.att, h = "";
+  if (a.stuck_notifications) h += '<div class="att">⚠️ มีข้อความ LINE ที่ส่งไม่สำเร็จ ' + a.stuck_notifications + ' รายการ</div>';
+  if (a.payments_to_review) h += '<div class="att">⚠️ มี ' + a.payments_to_review + ' ออเดอร์ที่ยอดเงินที่รับไม่ตรงกับยอดสั่ง หรือรับเงินแล้วแต่ออเดอร์ยังไม่ปิด ต้องตรวจสอบและอาจต้องคืนเงิน</div>';
+  if (a.long_unpaid) h += '<div class="att">⚠️ มี ' + a.long_unpaid + ' ออเดอร์ที่ส่งแล้วแต่ยังไม่ชำระเกิน 24 ชั่วโมง</div>';
+  h += '<div class="grid"><div class="card"><div class="mut">ออเดอร์วันนี้</div><div class="stat">' + t.orders + '</div></div><div class="card"><div class="mut">เสร็จสิ้นวันนี้</div><div class="stat">' + t.completed + '</div></div><div class="card"><div class="mut">รับเงินวันนี้</div><div class="stat">' + money(t.revenue_satang) + '</div></div><div class="card"><div class="mut">รับเงิน 7 วัน</div><div class="stat">' + money(rev7) + '</div></div></div>';
+  h += '<div class="card"><b>14 วันล่าสุด</b><table><tr><th>วัน</th><th class="n">ออเดอร์</th><th class="n">เสร็จ</th><th class="n">ยกเลิก</th><th class="n">รับเงิน</th></tr>' + S.sum.map(function (d) { return '<tr><td>' + esc(d.day) + '</td><td class="n">' + d.orders + '</td><td class="n">' + d.completed + '</td><td class="n">' + d.cancelled + '</td><td class="n">' + money(d.revenue_satang) + '</td></tr>'; }).join("") + '</table><div class="mut" style="margin-top:6px">"รับเงิน" นับเฉพาะเงินที่ชำระเข้ามาจริงในวันนั้น (เวลาไทย)</div></div>';
+  return h;
+}
+function machHtml() {
+  return '<div class="card"><b>เครื่องซักผ้า</b><div class="mut">ปิดเครื่องที่เสียได้เมื่อไม่มีการจองค้างอยู่</div><table>' + S.board.map(function (b) { var m = S.machines.filter(function (x) { return x.id === b.machine_id; })[0] || { is_active: b.state !== "maint" };
+    return '<tr><td>' + esc(b.name) + '</td><td>' + b.capacity_kg + ' กก.</td><td><span class="chip ' + (m.is_active ? "on-c" : "off-c") + '">' + (m.is_active ? "เปิดใช้งาน" : "ปิดอยู่") + '</span></td><td class="n"><button class="btn ' + (m.is_active ? "bad" : "alt") + '" data-act="machine" data-v="' + b.machine_id + '" data-on="' + (m.is_active ? 0 : 1) + '">' + (m.is_active ? "ปิดเครื่อง" : "เปิดเครื่อง") + '</button></td></tr>'; }).join("") + '</table></div>';
+}
+function key(p) { return p.service + "|" + p.capacity_kg + "|" + p.tier; }
+function priceHtml() {
+  var rows = S.prices.slice().sort(function (a, b) { return a.service < b.service ? 1 : a.service > b.service ? -1 : b.capacity_kg - a.capacity_kg || a.tier - b.tier; });
+  return '<div class="card"><b>ราคาและระยะเวลา</b><div class="mut">เปลี่ยนแล้วมีผลกับการจองใหม่เท่านั้น ออเดอร์ที่จองไปแล้วคงราคาเดิม</div><table><tr><th>บริการ</th><th>ขนาด</th><th>ตัวเลือก</th><th>นาที</th><th>ราคา (บาท)</th><th></th></tr>' + rows.map(function (p) {
+    var k = key(p), e = S.edits[k] || {};
+    return '<tr><td>' + SVC[p.service] + '</td><td>' + p.capacity_kg + ' กก.</td><td>' + p.tier + '</td><td><input type="number" min="1" max="600" data-in="dur" data-k="' + k + '" value="' + esc(e.dur != null ? e.dur : p.duration_min) + '"></td><td><input type="number" min="0" step="1" data-in="baht" data-k="' + k + '" value="' + esc(e.baht != null ? e.baht : p.price_satang / 100) + '"></td><td><button class="btn alt" data-act="saveprice" data-v="' + k + '">บันทึก</button></td></tr>';
+  }).join("") + '</table>' + (S.msg ? '<div class="err">' + esc(S.msg) + '</div>' : "") + '</div>';
+}
+function peopleHtml() {
+  return '<div class="card"><b>ผู้ใช้และบทบาท</b><div class="mut">ทุกคนที่ล็อกอินด้วย LINE เริ่มเป็น "ลูกค้า" ตั้งไรเดอร์/พนักงานได้ที่นี่ (บทบาทของตัวเองเปลี่ยนไม่ได้)</div><table><tr><th>ชื่อ</th><th>โทร</th><th>LINE</th><th>บทบาท</th></tr>' + S.people.map(function (p) {
+    return '<tr><td>' + esc(p.display_name || "(ไม่มีชื่อ)") + '</td><td>' + esc(p.phone || "-") + '</td><td>' + (p.has_line ? "เชื่อมแล้ว" : "-") + '</td><td><select data-in="role" data-k="' + esc(p.id) + '">' + Object.keys(ROLE).map(function (r) { return '<option value="' + r + '"' + (p.role === r ? " selected" : "") + '>' + ROLE[r] + '</option>'; }).join("") + '</select></td></tr>'; }).join("") + '</table></div>';
+}
+function setHtml() {
+  var b = S.settings, f = S.form || {}, v = { name: f.name != null ? f.name : b.name, addr: f.addr != null ? f.addr : (b.address_text || ""), lat: f.lat != null ? f.lat : b.lat, lng: f.lng != null ? f.lng : b.lng,
+    fee: f.fee != null ? f.fee : b.delivery_fee_satang / 100, max: f.max != null ? f.max : b.max_active_orders_per_customer, photo: f.photo != null ? f.photo : b.require_photos };
+  return '<div class="card"><b>ตั้งค่าร้าน</b><label>ชื่อร้าน</label><input data-in="s_name" value="' + esc(v.name) + '"><label>ที่อยู่ร้าน</label><input data-in="s_addr" value="' + esc(v.addr) + '"><div class="row"><div style="flex:1"><label>ละติจูด</label><input data-in="s_lat" value="' + esc(v.lat) + '"></div><div style="flex:1"><label>ลองจิจูด</label><input data-in="s_lng" value="' + esc(v.lng) + '"></div></div>' +
+    '<div class="row"><div style="flex:1"><label>ค่ารับส่ง (บาท)</label><input type="number" min="0" max="1000" data-in="s_fee" value="' + esc(v.fee) + '"></div><div style="flex:1"><label>ออเดอร์ที่ค้างได้สูงสุดต่อลูกค้า</label><input type="number" min="1" max="20" data-in="s_max" value="' + esc(v.max) + '"></div></div>' +
+    '<label><input type="checkbox" data-in="s_photo" style="width:auto"' + (v.photo ? " checked" : "") + '> บังคับให้ไรเดอร์ถ่ายรูปตอนรับและส่งผ้า</label>' + (S.msg ? '<div class="err">' + esc(S.msg) + '</div>' : "") + '<div style="margin-top:12px"><button class="btn" data-act="savesettings"' + (S.busy ? " disabled" : "") + '>บันทึกการตั้งค่า</button></div></div>';
+}
+function render() {
+  var h = '<div class="hero"><h1>เจ้าของร้าน · ตรงกมล ซัก-อบ-รีด</h1><div>' + esc(S.name || "") + '</div></div>' + (MOCK ? '<div class="demo">โหมดทดลอง: ข้อมูลจำลองในเบราว์เซอร์ ไม่ได้ต่อระบบจริง</div>' : "");
+  if (S.role !== "owner") { $("app").innerHTML = h + '<div class="card"><b>บัญชีนี้ไม่ใช่เจ้าของร้าน</b><div class="mut">หน้านี้สำหรับเจ้าของร้านเท่านั้น</div></div>'; return; }
+  var T = [["sum", "สรุป"], ["mach", "เครื่อง"], ["price", "ราคา"], ["people", "ผู้ใช้"], ["set", "ตั้งค่า"]];
+  h += '<div class="row tabs">' + T.map(function (t) { return '<button class="tab' + (S.tab === t[0] ? " on" : "") + '" data-act="tab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join("") + '</div>';
+  $("app").innerHTML = h + (S.tab === "sum" ? sumHtml() : S.tab === "mach" ? machHtml() : S.tab === "price" ? priceHtml() : S.tab === "people" ? peopleHtml() : setHtml());
+}
+
+// ===== การทำงาน =====
+function loadAll() { return Promise.all([api.summary(), api.attention(), api.board(), api.machines(), api.prices(), api.people(), api.settings()]).then(function (r) { S.sum = r[0]; S.att = r[1]; S.board = r[2]; S.machines = r[3]; S.prices = r[4]; S.people = r[5]; S.settings = r[6]; }); }
+function guard(fn, okMsg) { if (S.busy) return Promise.resolve(); S.busy = true; S.msg = ""; return fn().then(function () { S.busy = false; if (okMsg) toast(okMsg); return loadAll(); }, function (e) { S.busy = false; S.msg = thErr(e); toast(S.msg); return loadAll().catch(function () {}); }).then(render); }
+function num(v) { return v === "" || v == null ? NaN : Number(v); }
+function act(a, v, on) {
+  if (a === "tab") { S.tab = v; S.msg = ""; if (v === "set") S.form = null; return loadAll().then(render, render); }
+  if (a === "machine") return guard(function () { return api.setMachine(Number(v), on === "1"); }, on === "1" ? "เปิดเครื่องแล้ว" : "ปิดเครื่องแล้ว");
+  if (a === "saveprice") {
+    var p = S.prices.filter(function (x) { return key(x) === v; })[0], e = S.edits[v] || {}, dur = num(e.dur != null ? e.dur : p.duration_min), baht = num(e.baht != null ? e.baht : p.price_satang / 100);
+    if (!(Number.isInteger(dur) && dur >= 1 && dur <= 600) || !(baht >= 0 && baht <= 100000) || Math.round(baht * 100) !== baht * 100) { S.msg = "นาทีต้องเป็นจำนวนเต็ม 1-600 และราคาต้องไม่ติดลบ (ทศนิยมไม่เกิน 2 ตำแหน่ง)"; return render(); }
+    return guard(function () { return api.setPrice({ service: p.service, capacity_kg: p.capacity_kg, tier: p.tier, duration_min: dur, price_satang: Math.round(baht * 100) }); }, "บันทึกราคาแล้ว (มีผลกับการจองใหม่)").then(function () { delete S.edits[v]; render(); });
+  }
+  if (a === "savesettings") {
+    var f = S.form || {}, base = S.settings, name = f.name != null ? f.name : base.name, lat = num(f.lat != null ? f.lat : base.lat), lng = num(f.lng != null ? f.lng : base.lng), fee = num(f.fee != null ? f.fee : base.delivery_fee_satang / 100), mx = num(f.max != null ? f.max : base.max_active_orders_per_customer);
+    if (!String(name).trim()) { S.msg = "กรุณาใส่ชื่อร้าน"; return render(); }
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) { S.msg = "พิกัดไม่ถูกต้อง"; return render(); }
+    if (!(fee >= 0 && fee <= 1000)) { S.msg = "ค่ารับส่งไม่ถูกต้อง (0-1,000 บาท)"; return render(); }
+    if (!(Number.isInteger(mx) && mx >= 1 && mx <= 20)) { S.msg = "จำนวนออเดอร์สูงสุดต้องอยู่ระหว่าง 1-20"; return render(); }
+    return guard(function () { return api.saveSettings({ name: String(name).trim(), address_text: f.addr != null ? f.addr : base.address_text, lat: lat, lng: lng, delivery_fee_satang: Math.round(fee * 100), require_photos: f.photo != null ? f.photo : base.require_photos, max_active_orders_per_customer: mx }); }, "บันทึกการตั้งค่าแล้ว").then(function () { S.form = null; render(); });
+  }
+}
+document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-act]"); if (t && !t.disabled) act(t.getAttribute("data-act"), t.getAttribute("data-v"), t.getAttribute("data-on")); });
+document.addEventListener("input", function (e) {
+  var el = e.target, k = el.getAttribute && el.getAttribute("data-in"); if (!k) return; var kk = el.getAttribute("data-k");
+  if (k === "dur" || k === "baht") { (S.edits[kk] = S.edits[kk] || {})[k] = el.value; }
+  else if (k === "role") { var id = kk, role = el.value; guard(function () { return api.setRole(id, role); }, "เปลี่ยนบทบาทแล้ว"); }
+  else { S.form = S.form || {}; var map = { s_name: "name", s_addr: "addr", s_lat: "lat", s_lng: "lng", s_fee: "fee", s_max: "max" }; if (k === "s_photo") S.form.photo = el.checked; else if (map[k]) S.form[map[k]] = el.value; }
+});
+
+async function signInWithLine(o) {   // เหมือน liff/auth.js
+  if (!o.liff.isLoggedIn()) { o.liff.login(); return { status: "redirecting" }; }
+  var idToken = o.liff.getIDToken(); if (!idToken) throw new Error("no_id_token: add the openid scope to the LIFF app");
+  var res = await o.fetchFn(o.functionUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: o.anonKey, Authorization: "Bearer " + o.anonKey }, body: JSON.stringify({ id_token: idToken }) });
+  if (res.status === 401) { o.liff.logout(); o.liff.login(); return { status: "relogin" }; }
+  if (!res.ok) throw new Error("login_failed_" + res.status);
+  var j = await res.json(), r = await o.supabase.auth.verifyOtp({ token_hash: j.token_hash, type: j.type }); if (r.error) throw r.error;
+  return { status: "ok", session: r.data.session };
+}
+async function start() {
+  try {
+    if (MOCK) api = mockApi();
+    else {
+      await liff.init({ liffId: CONFIG.LIFF_ID });
+      var sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+      var r = await signInWithLine({ liff: liff, supabase: sb, functionUrl: CONFIG.LOGIN_FUNCTION_URL, anonKey: CONFIG.SUPABASE_ANON_KEY, fetchFn: fetch.bind(window) });
+      if (r.status !== "ok") return;
+      api = realApi(sb);
+    }
+    var me = await api.me(); S.role = me.role; S.name = me.display_name || "";
+    if (S.role !== "owner") return render();
+    await loadAll(); render();
+  } catch (e) {
+    $("app").innerHTML = '<div class="card"><b>เข้าสู่ระบบไม่สำเร็จ</b><div class="err">' + esc(String(e && e.message || e)) + '</div><div class="mut">ลองปิดแล้วเปิดใหม่จากลิงก์ใน LINE</div></div>';
+  }
+}
+start();
+</script>
+</body>
+</html>

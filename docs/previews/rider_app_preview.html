@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ไรเดอร์ · ตรงกมล ซัก-อบ-รีด</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#e2e5ec;--pri:#1a73e8;--ok:#1e9e5a;--bad:#c62828;--warn:#c77700;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--tx:#e8ebf2;--mut:#98a1b5;--bd:#2c3340;--pri:#6aa6ff;--ok:#4cc68a;--bad:#ff7b7b;--warn:#f0b050}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,"Noto Sans Thai",sans-serif;line-height:1.5;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.wrap{max-width:720px;margin:0 auto;padding:14px}
+.hero{background:linear-gradient(135deg,#0f766e,#22c1a8);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:12px}.hero h1{margin:0;font-size:19px}.hero div{font-size:13px;opacity:.92}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}.tabs{margin-bottom:12px}
+.tab,.btn{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:10px 15px;border-radius:999px;cursor:pointer;font-size:15px;font-family:inherit}
+.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:10px}.btn.alt{background:transparent;color:var(--pri);border:1px solid var(--pri)}.btn.ok{background:var(--ok)}.btn[disabled]{opacity:.5}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.mut{color:var(--mut);font-size:13px}.err{color:var(--bad);font-size:14px;margin-top:6px}.warn{color:var(--warn);font-size:13px;margin-top:6px}
+.chip{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:600;background:rgba(26,115,232,.18);color:var(--pri)}
+a.lnk{color:var(--pri);font-weight:600;text-decoration:none;font-size:14px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90%;display:none;z-index:9}
+.demo{background:#fff3cd;color:#664d03;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="card">กำลังเข้าสู่ระบบ...</div></div>
+<input type="file" id="photo" accept="image/*" capture="environment" hidden>
+<div id="toast" role="status"></div>
+<script>
+// ===== ตั้งค่า (ใช้ anon key เท่านั้น) =====
+var CONFIG = { SUPABASE_URL: "https://YOUR-PROJECT.supabase.co", SUPABASE_ANON_KEY: "YOUR-ANON-KEY", LIFF_ID: "YOUR-LIFF-ID",
+  LOGIN_FUNCTION_URL: "https://YOUR-PROJECT.supabase.co/functions/v1/line-login", BUCKET: "order-photos", GPS_MIN_MS: 15000 };
+var MOCK = /YOUR-/.test(CONFIG.SUPABASE_URL) || new URLSearchParams(location.search).get("mock") === "1";
+
+var STATUS = { booked:"งานใหม่", driver_assigned:"รับงานแล้ว", picking_up:"กำลังไปรับผ้า", picked_up:"รับผ้าแล้ว", loading:"ร้านกำลังใส่ผ้าลงเครื่อง", washing:"เครื่องกำลังทำงาน", ready:"ผ้าเสร็จแล้ว รอไปส่ง", out_for_delivery:"กำลังนำส่ง", delivered:"ส่งแล้ว" };
+var NEXT = { driver_assigned:"ออกไปรับผ้า", picking_up:"รับผ้าแล้ว", ready:"ออกไปส่งผ้า", out_for_delivery:"ส่งถึงลูกค้าแล้ว" };
+var WAIT = { picked_up:"นำผ้าไปร้านแล้ว รอพนักงานรับของ", loading:"รอพนักงานดำเนินการ", washing:"เครื่องกำลังทำงาน รอให้เสร็จ", delivered:"ส่งแล้ว รอลูกค้าชำระเงิน" };
+var STAGE = { picking_up:"pickup", out_for_delivery:"delivery" };
+var SVC = { washdry:"ซัก-อบ", dry:"อบอย่างเดียว" };
+var ERR_TH = [["already taken","งานนี้มีไรเดอร์คนอื่นรับไปแล้ว"],["pickup photo required","ต้องถ่ายรูปตอนรับผ้าก่อน"],["delivery photo required","ต้องถ่ายรูปตอนส่งผ้าก่อน"],["not your job","นี่ไม่ใช่งานของคุณ"],["riders only","บัญชีนี้ไม่ใช่ไรเดอร์"],["no active job","ตอนนี้ไม่มีงานที่รับอยู่ จึงยังไม่ส่งตำแหน่ง"],["not allowed","ทำรายการนี้ไม่ได้"],["too large","รูปใหญ่เกินไป (ไม่เกิน 5 MB)"]];
+
+var S = { tab:"open", jobs:[], photos:{}, requirePhotos:false, role:"rider", name:"", gps:{ on:false, at:0, err:"" }, photoFor:null, busy:false };
+var api = null, watchId = null, lastSent = 0;
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
+function money(s) { return "฿" + (s / 100).toLocaleString("th-TH", { maximumFractionDigits: 2 }); }
+function clock(t) { return new Date(t).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+function thErr(e) { var m = String((e && e.message) || e); for (var i = 0; i < ERR_TH.length; i++) if (m.toLowerCase().indexOf(ERR_TH[i][0]) >= 0) return ERR_TH[i][1]; return "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"; }
+function toast(t) { var el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(function () { el.style.display = "none"; }, 3500); }
+
+// ลดขนาดรูปก่อนอัปโหลด (ถ้าเบราว์เซอร์ทำไม่ได้ ใช้ไฟล์เดิม แต่ต้องไม่เกิน 5 MB)
+function compress(file) {
+  var LIMIT = 5 * 1024 * 1024;
+  var fallback = function () { return file.size > LIMIT ? Promise.reject(new Error("file too large")) : Promise.resolve(file); };
+  if (typeof createImageBitmap !== "function" || typeof document.createElement("canvas").getContext !== "function") return fallback();
+  return createImageBitmap(file).then(function (bmp) {
+    var k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    var ctx = cv.getContext("2d"); if (!ctx) return fallback(); ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    return new Promise(function (res) { cv.toBlob(function (b) { res(b && b.size <= LIMIT ? b : null); }, "image/jpeg", 0.72); });
+  }).then(function (b) { return b || fallback(); }, fallback);
+}
+
+// ===== ข้อมูลจริง (Supabase) =====
+function realApi(sb) {
+  var one = function (r) { if (r.error) throw r.error; return r.data; };
+  return {
+    me: function () { return sb.auth.getUser().then(function (u) { return sb.from("profiles").select("role,display_name").eq("id", u.data.user.id).single().then(one); }); },
+    settings: function () { return sb.from("shop_settings").select("require_photos").eq("id", 1).single().then(one); },
+    jobs: function () { return sb.rpc("rider_job_list").then(one); },
+    photos: function () { return sb.from("order_photos").select("order_id,stage").then(one); },
+    accept: function (id) { return sb.rpc("rider_accept_job", { p_order_id: id }).then(one); },
+    advance: function (id) { return sb.rpc("advance_order", { p_order_id: id }).then(one); },
+    upload: function (id, stage, blob) {
+      var path = id + "/" + stage + "-" + Date.now() + ".jpg";
+      return sb.storage.from(CONFIG.BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false }).then(one).then(function () {
+        return sb.auth.getUser().then(function (u) { return sb.from("order_photos").insert({ order_id: id, stage: stage, storage_path: path, taken_by: u.data.user.id }).then(one); });
+      });
+    },
+    report: function (lat, lng, acc) { return sb.rpc("rider_report_location", { p_lat: lat, p_lng: lng, p_accuracy: acc }).then(one); },
+    subscribe: function (cb) { var ch = sb.channel("rider-orders").on("postgres_changes", { event: "*", schema: "public", table: "orders" }, cb).subscribe(); return function () { sb.removeChannel(ch); }; }
+  };
+}
+
+// ===== ข้อมูลจำลอง (โหมดทดลอง) =====
+function mockApi() {
+  var J = [{ order_id: 2001, status: "booked", service: "washdry", capacity_kg: 17, duration_min: 90, total_satang: 16000, machine_name: "เครื่อง 3", customer_name: "คุณสมชาย", phone: "081-234-5678", address_text: "99/9 ซอยร่มเย็น 3 (บ้านสีเขียว)", lat: 13.7383, lng: 100.5018 },
+           { order_id: 2002, status: "booked", service: "dry", capacity_kg: 27, duration_min: 45, total_satang: 9000, machine_name: "เครื่อง 1", customer_name: "คุณมาลี", phone: "089-000-1111", address_text: "คอนโดสุขใจ ชั้น 8 ห้อง 812", lat: 13.7451, lng: 100.5122 }], P = {}, rep = [];
+  var ORDER = ["booked", "driver_assigned", "picking_up", "picked_up", "loading", "washing", "ready", "out_for_delivery", "delivered"], mine = {};
+  var api = {
+    me: function () { return Promise.resolve({ role: "rider", display_name: "พี่สมชาย" }); },
+    settings: function () { return Promise.resolve({ require_photos: true }); },
+    jobs: function () { return Promise.resolve(J.filter(function (j) { return j.status === "booked" || mine[j.order_id]; }).map(function (j) { return Object.assign({}, j); })); },
+    photos: function () { var o = []; Object.keys(P).forEach(function (id) { ["pickup", "delivery"].forEach(function (s) { for (var i = 0; i < (P[id][s] || 0); i++) o.push({ order_id: Number(id), stage: s }); }); }); return Promise.resolve(o); },
+    accept: function (id) { var j = J.filter(function (x) { return x.order_id === id; })[0]; if (!j || j.status !== "booked") return Promise.reject(new Error("job already taken")); j.status = "driver_assigned"; mine[id] = true; return Promise.resolve(); },
+    advance: function (id) {
+      var j = J.filter(function (x) { return x.order_id === id; })[0], i = ORDER.indexOf(j.status), need = { picking_up: "pickup", out_for_delivery: "delivery" }[j.status];
+      if (["driver_assigned", "picking_up", "ready", "out_for_delivery"].indexOf(j.status) < 0) return Promise.reject(new Error("not allowed for role rider"));
+      if (need && !((P[id] || {})[need] > 0)) return Promise.reject(new Error(need + " photo required"));
+      j.status = ORDER[i + 1]; return Promise.resolve(j.status);
+    },
+    upload: function (id, stage, blob) { P[id] = P[id] || {}; P[id][stage] = (P[id][stage] || 0) + 1; return Promise.resolve(); },
+    report: function (lat, lng, acc) { if (!Object.keys(mine).length) return Promise.reject(new Error("no active job")); rep.push([lat, lng, acc]); return Promise.resolve(); },
+    subscribe: function () { return function () {}; },
+    staffStep: function (id) { var j = J.filter(function (x) { return x.order_id === id; })[0], i = ORDER.indexOf(j.status); if (i >= 3 && i < 6) j.status = ORDER[i + 1]; },
+    reports: rep
+  };
+  return api;
+}
+
+// ===== หน้าจอ =====
+function mineJobs() { return S.jobs.filter(function (j) { return j.status !== "booked"; }); }
+function openJobs() { return S.jobs.filter(function (j) { return j.status === "booked"; }); }
+function nav(j) { return "https://www.google.com/maps/dir/?api=1&destination=" + Number(j.lat) + "," + Number(j.lng); }
+function jobCard(j) {
+  var ph = S.photos[j.order_id] || {}, st = STAGE[j.status], h = '<div class="card"><div class="row between"><b>งาน #' + j.order_id + '</b><span class="chip">' + esc(STATUS[j.status] || j.status) + '</span></div>';
+  h += '<div style="margin-top:6px">👤 ' + esc(j.customer_name || "ลูกค้า") + (j.phone ? ' · <a class="lnk" href="tel:' + esc(String(j.phone).replace(/[^0-9+]/g, "")) + '">โทร ' + esc(j.phone) + '</a>' : "") + '</div>';
+  h += '<div class="mut">📍 ' + esc(j.address_text) + '</div><div class="mut">' + esc(SVC[j.service] || j.service) + ' ' + j.duration_min + ' นาที · ' + esc(j.machine_name) + ' (' + j.capacity_kg + ' กก.) · ยอด ' + money(j.total_satang) + '</div>';
+  h += '<div class="row" style="margin-top:10px"><a class="lnk" href="' + nav(j) + '" target="_blank" rel="noopener">🧭 นำทาง</a>';
+  if (st) h += '<button class="btn alt" data-act="photo" data-v="' + j.order_id + '" data-s="' + st + '">📷 ถ่ายรูป' + (st === "pickup" ? "ตอนรับผ้า" : "ตอนส่งผ้า") + ' (' + (ph[st] || 0) + ')</button>';
+  h += '</div><div style="margin-top:10px">';
+  if (j.status === "booked") h += '<button class="btn ok" data-act="accept" data-v="' + j.order_id + '"' + (S.busy ? " disabled" : "") + '>รับงานนี้</button>';
+  else if (NEXT[j.status]) h += '<button class="btn" data-act="next" data-v="' + j.order_id + '"' + (S.busy ? " disabled" : "") + '>' + NEXT[j.status] + '</button>' + (st && S.requirePhotos && !(ph[st] > 0) ? '<div class="warn">ต้องถ่ายรูปก่อนกดปุ่มนี้</div>' : "");
+  else h += '<div class="mut">' + esc(WAIT[j.status] || "") + '</div>';
+  if (MOCK && j.status !== "booked" && ["picked_up", "loading", "washing"].indexOf(j.status) >= 0) h += '<div style="margin-top:6px"><button class="btn alt" data-act="staff" data-v="' + j.order_id + '">▶ จำลองพนักงานทำขั้นถัดไป</button></div>';
+  return h + '</div></div>';
+}
+function gpsHtml() { var g = S.gps; return '<div class="card"><div class="row between"><b>แชร์ตำแหน่ง</b><button class="btn' + (g.on ? "" : " alt") + '" data-act="gps">' + (g.on ? "กำลังแชร์ · แตะเพื่อหยุด" : "เริ่มแชร์ตำแหน่ง") + '</button></div><div class="mut">ลูกค้าจะเห็นตำแหน่งคุณเฉพาะช่วงที่คุณมีงานของเขาอยู่ ' + (g.at ? "· ส่งล่าสุด " + clock(g.at) : "") + '</div><div class="warn">ทำงานเฉพาะตอนเปิดหน้านี้ค้างไว้บนหน้าจอ ถ้าปิดจอหรือสลับแอป การส่งอาจหยุด</div>' + (g.err ? '<div class="err">' + esc(g.err) + '</div>' : "") + '</div>'; }
+function render() {
+  var o = openJobs(), m = mineJobs();
+  var h = '<div class="hero"><h1>ไรเดอร์ · ตรงกมล ซัก-อบ-รีด</h1><div>' + esc(S.name || "") + '</div></div>' + (MOCK ? '<div class="demo">โหมดทดลอง: ข้อมูลจำลองในเบราว์เซอร์ ไม่ได้ต่อระบบจริง</div>' : "");
+  if (S.role !== "rider") { $("app").innerHTML = h + '<div class="card"><b>บัญชีนี้ยังไม่ได้ตั้งเป็นไรเดอร์</b><div class="mut">ให้เจ้าของร้านตั้งบทบาทให้ แล้วเปิดหน้านี้ใหม่</div></div>'; return; }
+  h += gpsHtml() + '<div class="row tabs"><button class="tab' + (S.tab === "open" ? " on" : "") + '" data-act="tab" data-v="open">งานใหม่ (' + o.length + ')</button><button class="tab' + (S.tab === "mine" ? " on" : "") + '" data-act="tab" data-v="mine">งานของฉัน (' + m.length + ')</button></div>';
+  var list = S.tab === "open" ? o : m;
+  h += list.length ? list.map(jobCard).join("") : '<div class="card mut">' + (S.tab === "open" ? "ยังไม่มีงานใหม่ ระบบจะแจ้งทาง LINE เมื่อมีงาน" : "ยังไม่มีงานที่รับอยู่") + '</div>';
+  $("app").innerHTML = h;
+}
+
+// ===== การทำงาน =====
+function reload() { return Promise.all([api.jobs(), api.photos()]).then(function (r) { S.jobs = r[0]; S.photos = {}; r[1].forEach(function (p) { var x = S.photos[p.order_id] = S.photos[p.order_id] || {}; x[p.stage] = (x[p.stage] || 0) + 1; }); render(); }); }
+function guard(fn) { if (S.busy) return Promise.resolve(); S.busy = true; render(); return fn().then(function () { S.busy = false; return reload(); }, function (e) { S.busy = false; toast(thErr(e)); return reload().catch(function () { render(); }); }); }
+function startGps() {
+  if (!navigator.geolocation) { S.gps.err = "เครื่องนี้ไม่รองรับการระบุตำแหน่ง"; return render(); }
+  S.gps.on = true; S.gps.err = ""; lastSent = 0;
+  watchId = navigator.geolocation.watchPosition(function (p) {
+    var now = Date.now(); if (now - lastSent < CONFIG.GPS_MIN_MS || !mineJobs().length) return; lastSent = now;
+    api.report(p.coords.latitude, p.coords.longitude, p.coords.accuracy).then(function () { S.gps.at = now; S.gps.err = ""; render(); }, function (e) { S.gps.err = thErr(e); render(); });
+  }, function () { S.gps.on = false; S.gps.err = "ขอตำแหน่งไม่สำเร็จ ตรวจสิทธิ์ตำแหน่งของ LINE ในเครื่อง"; if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; render(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  render();
+}
+function stopGps() { if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId); watchId = null; S.gps.on = false; render(); }
+function act(a, v, s) {
+  if (a === "tab") { S.tab = v; return render(); }
+  if (a === "accept") return guard(function () { return api.accept(Number(v)).then(function () { toast("รับงานแล้ว"); S.tab = "mine"; }); });
+  if (a === "next") return guard(function () { return api.advance(Number(v)); });
+  if (a === "photo") { S.photoFor = { id: Number(v), stage: s }; $("photo").value = ""; $("photo").click(); return; }
+  if (a === "staff") { api.staffStep(Number(v)); return reload(); }
+  if (a === "gps") return S.gps.on ? stopGps() : startGps();
+}
+document.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest("[data-act]"); if (t && !t.disabled) act(t.getAttribute("data-act"), t.getAttribute("data-v"), t.getAttribute("data-s")); });
+$("photo").addEventListener("change", function (e) {
+  var f = e.target.files && e.target.files[0], t = S.photoFor; if (!f || !t) return;
+  if (!/^image\//.test(f.type)) { toast("เลือกไฟล์รูปภาพเท่านั้น"); return; }
+  toast("กำลังอัปโหลดรูป...");
+  compress(f).then(function (blob) { return api.upload(t.id, t.stage, blob); }).then(function () { toast("อัปโหลดรูปแล้ว"); return reload(); }, function (err) { toast(thErr(err)); });
+});
+
+// ===== เริ่มระบบ =====
+async function signInWithLine(o) {   // เหมือน liff/auth.js
+  if (!o.liff.isLoggedIn()) { o.liff.login(); return { status: "redirecting" }; }
+  var idToken = o.liff.getIDToken(); if (!idToken) throw new Error("no_id_token: add the openid scope to the LIFF app");
+  var res = await o.fetchFn(o.functionUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: o.anonKey, Authorization: "Bearer " + o.anonKey }, body: JSON.stringify({ id_token: idToken }) });
+  if (res.status === 401) { o.liff.logout(); o.liff.login(); return { status: "relogin" }; }
+  if (!res.ok) throw new Error("login_failed_" + res.status);
+  var j = await res.json(), r = await o.supabase.auth.verifyOtp({ token_hash: j.token_hash, type: j.type }); if (r.error) throw r.error;
+  return { status: "ok", session: r.data.session };
+}
+async function start() {
+  try {
+    if (MOCK) api = mockApi();
+    else {
+      await liff.init({ liffId: CONFIG.LIFF_ID });
+      var sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+      var r = await signInWithLine({ liff: liff, supabase: sb, functionUrl: CONFIG.LOGIN_FUNCTION_URL, anonKey: CONFIG.SUPABASE_ANON_KEY, fetchFn: fetch.bind(window) });
+      if (r.status !== "ok") return;
+      api = realApi(sb);
+    }
+    var me = await api.me(); S.role = me.role; S.name = me.display_name || "";
+    if (S.role !== "rider") return render();
+    S.requirePhotos = !!(await api.settings()).require_photos;
+    if (new URLSearchParams(location.search).get("page") === "jobs") S.tab = "open";
+    await reload();
+    api.subscribe(function () { reload().catch(function () {}); });
+    setInterval(function () { if (!S.busy) reload().catch(function () {}); }, 10000);
+  } catch (e) {
+    $("app").innerHTML = '<div class="card"><b>เข้าสู่ระบบไม่สำเร็จ</b><div class="err">' + esc(String(e && e.message || e)) + '</div><div class="mut">ลองปิดแล้วเปิดใหม่จากลิงก์ใน LINE</div></div>';
+  }
+}
+start();
+</script>
+</body>
+</html>
