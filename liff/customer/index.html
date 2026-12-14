@@ -39,6 +39,7 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .chip2{font-size:12px;padding:2px 8px;border-radius:999px;font-weight:600;display:inline-block;background:rgba(26,115,232,.16);color:var(--pri)}.chip2.done{background:rgba(46,204,113,.2);color:var(--ok)}.chip2.cur{background:var(--pri);color:#fff}
 .osm{height:250px;border-radius:10px;border:1px solid var(--bd);margin:8px 0;isolation:isolate;background:var(--mapbg)}
 .osm .leaflet-control-attribution{font-size:10px}
+.osm-note{position:absolute;left:52px;right:8px;top:8px;z-index:1000;background:rgba(255,255,255,.92);color:#444;font-size:12px;border-radius:8px;padding:5px 8px;text-align:center}
 .mk{background:none;border:0}.mk .pin{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid var(--c,#2f6fed);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .mk .pin.pulse{animation:mkp 1.6s ease-out infinite}@keyframes mkp{0%{box-shadow:0 0 0 0 rgba(47,111,237,.55)}100%{box-shadow:0 0 0 22px rgba(47,111,237,0)}}
 @media (prefers-color-scheme:dark){.osm .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}
@@ -353,7 +354,9 @@ function osmUpdate(e, o) {
 function osmCreate(oid) {
   var el = document.createElement("div"); el.className = "osm"; el.setAttribute("data-oid", String(oid)); el.setAttribute("role", "img"); el.setAttribute("aria-label", "แผนที่ OpenStreetMap แสดงร้าน บ้านคุณ และตำแหน่งไรเดอร์");
   var map = L.map(el, { zoomControl: true, scrollWheelZoom: false, tap: false });
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
+  var tl = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map), bad = 0;
+  tl.on("tileerror", function () { if (++bad === 3 && !el.querySelector(".osm-note")) { var n = document.createElement("div"); n.className = "osm-note"; n.textContent = "โหลดภาพแผนที่ไม่ได้ในขณะนี้ ยังเห็นตำแหน่งร้าน บ้าน และไรเดอร์ตามพิกัด"; el.appendChild(n); } });
+  tl.on("tileload", function () { var n = el.querySelector(".osm-note"); if (n) n.remove(); });
   var e = { el: el, map: map, fitted: false, line: L.polyline([], { weight: 5, opacity: .35 }).addTo(map), done: L.polyline([], { weight: 6, opacity: .95 }).addTo(map),
     shop: L.marker([0, 0], { icon: pinIcon("🧺", "#1a56b8"), keyboard: false }).bindTooltip("ร้านซักผ้า", { direction: "top", offset: [0, -16] }).addTo(map),
     home: L.marker([0, 0], { icon: pinIcon("🏠", "#b3261e"), keyboard: false }).bindTooltip("บ้านคุณ", { direction: "top", offset: [0, -16] }).addTo(map),
