@@ -177,7 +177,7 @@ test("real: rider position is asked only while the rider is on the road, shown w
 test("mock: while the rider is on the road the order shows a position line", async () => {
   const w = await mockApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await addAddr(w); await click(w, "book"); await tick(60);
   assert.ok(!/ตำแหน่งไรเดอร์/.test(text(w))); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);
-  assert.match(text(w), /ตำแหน่งไรเดอร์ล่าสุด 8 วินาทีที่แล้ว/);
+  assert.match(text(w), /ตำแหน่งไรเดอร์ล่าสุด 2 วินาทีที่แล้ว/);
 });
 
 
@@ -197,7 +197,7 @@ test("mock: each stage of an order shows a banner and the matching picture; the 
   assert.match(text(w), /จองแล้ว รอไรเดอร์/); assert.ok(Q(w, "svg.vis .ring")); assert.equal(Q(w, "svg.vis [data-r]"), null);                       // calling riders: pulsing rings, no rider yet
   await click(w, "adv", 1000); assert.match(text(w), /ไรเดอร์ของร้านรับงานแล้ว/); assert.ok(Q(w, "svg.vis [data-r]"));
   await click(w, "adv", 1000); assert.match(text(w), /ไรเดอร์กำลังไปรับผ้าที่บ้านคุณ/); await tick(60);
-  const f = 0.0163 / 0.018, [x, y] = w.posAt(f), [rx, ry] = xy(w, "svg.vis [data-r]");                                                              // mock rider is at (13.74, 100.51)
+  const f = w.fracOnRoute(w.S.orders[0], w.S.pos[1000]), [x, y] = w.posAt(f), [rx, ry] = xy(w, "svg.vis [data-r]");                                  // the demo rider has just left the shop
   assert.ok(Math.abs(rx - x) < 1.5 && Math.abs(ry - y) < 1.5, `rider at ${rx},${ry} expected ${x.toFixed(1)},${y.toFixed(1)}`);
   assert.match(text(w), /ห่างบ้านคุณ ~\d\.\d กม\./); assert.ok(wellFormed(w, Q(w, "svg.vis").outerHTML));
   await click(w, "adv", 1000); assert.match(text(w), /ไรเดอร์รับผ้าแล้ว กำลังนำไปที่ร้าน/); assert.match(text(w), /ห่างร้าน ~/);
@@ -259,8 +259,8 @@ test("osm: with Leaflet an OpenStreetMap map replaces the drawing; markers sit a
   const e = w.MAPS["1000"]; assert.ok(e); assert.equal(box, e.el);
   const ll = (m) => [m.getLatLng().lat, m.getLatLng().lng];
   assert.deepEqual(ll(e.shop), [13.7563, 100.5018]); assert.deepEqual(ll(e.home), [13.7383, 100.5018]); assert.deepEqual(ll(e.rider), [13.7563, 100.5018]);   // calling riders: waiting at the shop
-  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);                      // picking_up: the mock rider is at 13.74, 100.51
-  assert.deepEqual(ll(w.MAPS["1000"].rider), [13.74, 100.51]); assert.equal(w.MAPS["1000"], e); assert.equal(Q(w, ".osm"), e.el);   // same map object kept across re-renders
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);                      // picking_up: the demo rider has just left the shop
+  assert.ok(Math.abs(e.to[0] - 13.7563) < 0.0005 && Math.abs(e.to[1] - 100.5018) < 0.0005, "just left the shop"); assert.equal(w.MAPS["1000"], e); assert.equal(Q(w, ".osm"), e.el);   // same map object kept across re-renders
   assert.equal(e.done.getLatLngs().length, 2); assert.match(text(w), /ดูบน OpenStreetMap/);
   await click(w, "adv", 1000); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);   // → washing: no map, instance released
   assert.equal(Q(w, ".osm"), null); assert.equal(w.MAPS["1000"], undefined);
@@ -277,4 +277,21 @@ test("osm: the address is set by dropping a pin on the map (no latitude/longitud
   assert.equal(Q(w, '[data-in="ftext"]').value, "บ้านปักหมุด");
   await click(w, "saveaddr"); await tick(40);
   assert.deepEqual([w.S.addresses[0].lat, w.S.addresses[0].lng], [13.745, 100.52]); assert.equal(Q(w, "#pickmap"), null); assert.equal(w.PICK, null);   // form closed → picker released
+});
+
+test("osm motion: the demo rider travels the route, glides between fixes, faces its direction, and the route flows only while moving", { skip: !LEAFLET }, async () => {
+  const w = await osmApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await click(w, "addrform"); await type(w, "ftext", "บ้าน"); w.PICK.map.fire("click", { latlng: w.L.latLng(13.7383, 100.5018) }); await click(w, "saveaddr"); await click(w, "book"); await tick(60);
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);                     // picking_up
+  const e = w.MAPS["1000"], t0 = w.performance.now();
+  assert.ok(Q(w, ".mk .pin.go"), "rider icon bobs while moving"); assert.ok(e.line.getElement().classList.contains("flow")); assert.ok(!e.line.getElement().classList.contains("rev"));
+  const start = e.to[0];
+  // move the demo clock: pretend the order entered "picking_up" 20 s ago (halfway), then take a fresh fix
+  const real = w.Date.now; w.Date.now = () => real() + 20000; await w.reloadPositions(); await tick(30);
+  assert.ok(e.to[0] < start - 0.003 && e.to[0] > 13.7383, `rider moved toward home: ${start} → ${e.to[0]}`);   // latitude falls from the shop (13.7563) toward home (13.7383)
+  const mid = e.rider.getLatLng().lat; await tick(1200); const later = e.rider.getLatLng().lat; assert.ok(later <= mid);   // glides, never jumps back
+  assert.equal(e.done.getLatLngs().length, 2);
+  await click(w, "adv", 1000); await tick(60);                                                    // picked_up: carrying laundry back to the shop
+  assert.ok(e.line.getElement().classList.contains("rev"), "route flows back toward the shop"); assert.ok(Q(w, ".mk .pin.go"));
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);   // loading, washing → no map
+  assert.equal(Q(w, ".mk"), null); w.Date.now = real;
 });

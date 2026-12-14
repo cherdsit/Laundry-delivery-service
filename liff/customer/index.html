@@ -44,7 +44,10 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .mk{background:none;border:0}.mk .pin{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid var(--c,#2f6fed);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .mk .pin.pulse{animation:mkp 1.6s ease-out infinite}@keyframes mkp{0%{box-shadow:0 0 0 0 rgba(47,111,237,.55)}100%{box-shadow:0 0 0 22px rgba(47,111,237,0)}}
 @media (prefers-color-scheme:dark){.osm .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}
-@media (prefers-reduced-motion:reduce){svg *{animation:none!important}.mk .pin.pulse{animation:none}}
+.mk .pin .rid{display:inline-block;transition:transform .25s}.mk .pin .rid.flip{transform:scaleX(-1)}
+.mk .pin.go{animation:bob .42s ease-in-out infinite alternate}@keyframes bob{from{transform:translateY(1px)}to{transform:translateY(-3px)}}
+.osm path.flow{stroke-dasharray:1 12;animation:flow .9s linear infinite}.osm path.flow.rev{animation-direction:reverse}@keyframes flow{to{stroke-dashoffset:-13}}
+@media (prefers-reduced-motion:reduce){svg *{animation:none!important}.mk .pin.pulse,.mk .pin.go,.osm path.flow{animation:none}}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90%;display:none;z-index:9}
 .demo{background:#fff3cd;color:#664d03;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:12px}
 </style>
@@ -112,7 +115,7 @@ function mockApi() {
   var P = [["washdry",27,1,60,12000],["washdry",27,2,90,14000],["washdry",27,3,120,16000],["washdry",17,1,60,10000],["washdry",17,2,90,12000],["washdry",17,3,120,14000],["dry",27,1,30,3000],["dry",27,2,45,5000],["dry",27,3,60,7000],["dry",17,1,30,2000],["dry",17,2,45,4000],["dry",17,3,60,6000]]
     .map(function (r) { return { service: r[0], capacity_kg: r[1], tier: r[2], duration_min: r[3], price_satang: r[4] }; });
   var M = [27,27,17,17,17,17].map(function (c, i) { return { id: i + 1, name: "เครื่อง " + (i + 1), cap: c, off: i === 5 }; });
-  var B = [{ m: 4, kind: "walkin", from: Date.now(), to: Date.now() + 40 * 60000, status: "active" }], O = [], H = {}, A = [], nid = 1000, aid = 1;
+  var TT = {}, B = [{ m: 4, kind: "walkin", from: Date.now(), to: Date.now() + 40 * 60000, status: "active" }], O = [], H = {}, A = [], nid = 1000, aid = 1;
   function last(m) { var t = Date.now(); B.forEach(function (b) { if (b.m === m && b.status === "active" && b.to > t) t = b.to; }); return t; }
   var api = {
     settings: function () { return Promise.resolve({ name: "ตรงกมล ซัก-อบ-รีด", delivery_fee_satang: 4000, lat: 13.7563, lng: 100.5018, fold_min: 10 }); },
@@ -142,7 +145,14 @@ function mockApi() {
     cancel: function (id) { var o = O.filter(function (x) { return x.id === id; })[0]; if (!o || o.status !== "booked") return Promise.reject(new Error("only orders waiting for a rider can be cancelled")); o.status = "cancelled"; B.forEach(function (b) { if (b.order === id) b.status = "cancelled"; }); H[id].push({ status: "cancelled", created_at: new Date().toISOString() }); return Promise.resolve(); },
     me: function () { return Promise.resolve({ role: "customer", display_name: "ลูกค้าทดลอง" }); },
     subscribe: function () { return function () {}; },
-    riderPos: function (id) { return Promise.resolve({ lat: 13.74, lng: 100.51, age_sec: 8 }); },
+    riderPos: function (id) {   // demo: the rider travels shop → home (or home → shop when carrying the laundry back) in about 40 s
+      var o = O.filter(function (x) { return x.id === id; })[0], h = o && A.filter(function (x) { return x.id === o.address_id; })[0], sh = { lat: 13.7563, lng: 100.5018 };
+      if (!o || !h) return Promise.resolve({ lat: 13.74, lng: 100.51, age_sec: 8 });
+      var k = id + o.status, f = 0; TT[k] = TT[k] || Date.now();
+      if (o.status === "picking_up" || o.status === "out_for_delivery") f = Math.min(1, (Date.now() - TT[k]) / 40000);
+      else if (o.status === "picked_up") f = 1 - Math.min(1, (Date.now() - TT[k]) / 40000);
+      return Promise.resolve({ lat: sh.lat + (Number(h.lat) - sh.lat) * f, lng: sh.lng + (Number(h.lng) - sh.lng) * f, age_sec: 2 });
+    },
     pay: function (id) { return Promise.resolve({ amount: 0, demo: true }); },
     advance: function (id) { var o = O.filter(function (x) { return x.id === id; })[0], i = FLOW.indexOf(o.status); if (i < 0 || i >= FLOW.length - 1) return; o.status = FLOW[i + 1]; H[id].push({ status: o.status, created_at: new Date().toISOString() }); if (o.status === "ready") B.forEach(function (b) { if (b.order === id) { b.status = "done"; b.to = Date.now(); } }); }
   };
@@ -339,16 +349,33 @@ function mapHtml(o) {
 }
 // ----- OpenStreetMap (Leaflet): one map per order, kept alive across re-renders so tiles do not reload -----
 var MAPS = {};
-function pinIcon(emoji, color, pulse) { return L.divIcon({ className: "mk", html: '<div class="pin' + (pulse ? " pulse" : "") + '" style="--c:' + color + '">' + emoji + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] }); }
+function pinIcon(emoji, color, pulse, go, flip) { return L.divIcon({ className: "mk", html: '<div class="pin' + (pulse ? " pulse" : "") + (go ? " go" : "") + '" style="--c:' + color + '"><span class="rid' + (flip ? " flip" : "") + '">' + emoji + '</span></div>', iconSize: [34, 34], iconAnchor: [17, 17] }); }
+// the rider glides from the last drawn spot to the newest fix instead of jumping; the dashed route flows in the direction of travel
+function glide(e, to, dur) {
+  var from = e.rider.getLatLng(), done = function (ll) { return e.mode === "back" ? [e.hm, ll] : [e.shopLL, ll]; };
+  if (e.raf) cancelAnimationFrame(e.raf); e.raf = 0; e.to = to;
+  if (!e.placed || !(dur > 0) || (from.lat === to[0] && from.lng === to[1])) { e.rider.setLatLng(to); if (e.mode !== "call" && e.mode !== "wait") e.done.setLatLngs(done(to)); e.placed = true; return; }
+  var t0 = null;
+  (function step(now) {
+    if (t0 === null) t0 = now; var k = Math.min(1, (now - t0) / dur), la = from.lat + (to[0] - from.lat) * k, ln = from.lng + (to[1] - from.lng) * k;
+    e.rider.setLatLng([la, ln]); e.done.setLatLngs(done([la, ln]));
+    if (k < 1) e.raf = requestAnimationFrame(step); else e.raf = 0;
+  })(typeof performance !== "undefined" ? performance.now() : 0);
+}
 function osmUpdate(e, o) {
-  var m = mapSpec(o), sh = S.settings, home = homeOf(o), p = S.pos[o.id], ok = p && isFinite(p.lat) && isFinite(p.lng);
+  var m = mapSpec(o), sh = S.settings, home = homeOf(o), p = S.pos[o.id], ok = p && isFinite(p.lat) && isFinite(p.lng), now = Date.now();
   var col = m.mode === "back" ? "#fb8c00" : m.mode === "deliver" ? "#34a853" : "#4285f4", shop = [Number(sh.lat), Number(sh.lng)], hm = [home.lat, home.lng];
-  var rp = ok ? [p.lat, p.lng] : (m.mode === "back" || m.done) ? hm : shop;
-  e.shop.setLatLng(shop); e.home.setLatLng(hm); e.line.setLatLngs([shop, hm]).setStyle({ color: col });
-  // the part of the way already done is drawn solid
-  e.done.setLatLngs(m.mode === "call" || m.mode === "wait" ? [] : m.mode === "back" ? [hm, rp] : [shop, rp]).setStyle({ color: col });
-  e.rider.setLatLng(rp).setIcon(pinIcon(m.mode === "call" ? "📲" : m.done ? "✅" : "🛵", col, m.mode === "call"));
+  var rp = ok ? [p.lat, p.lng] : (m.mode === "back" || m.done) ? hm : shop, moving = !m.done && (m.mode === "pick" || m.mode === "back" || m.mode === "deliver");
+  e.shop.setLatLng(shop); e.home.setLatLng(hm); e.shopLL = shop; e.hm = hm; e.mode = m.mode;
+  e.line.setLatLngs([shop, hm]).setStyle({ color: col }); e.done.setStyle({ color: col });
+  if (m.mode === "call" || m.mode === "wait") e.done.setLatLngs([]);
+  var el = e.line.getElement && e.line.getElement(); if (el && el.classList) { el.classList.toggle("flow", moving); el.classList.toggle("rev", m.mode === "back"); }
+  // heading: the scooter faces left, so flip it when the next fix is to the east
+  var cur = e.rider.getLatLng(), dx = rp[1] - cur.lng; if (Math.abs(dx) > 1e-6 && e.placed) e.flip = dx > 0;
+  var key = [m.mode, !!m.done, col, !!e.flip, moving].join("|");
+  if (key !== e.iconKey) { e.iconKey = key; e.rider.setIcon(pinIcon(m.mode === "call" ? "📲" : m.done ? "✅" : "🛵", col, m.mode === "call", moving, !!e.flip)); }
   e.rider.setZIndexOffset(1000);
+  glide(e, rp, e.lastFix ? Math.max(800, Math.min(15000, now - e.lastFix)) : 0); if (ok) e.lastFix = now;
   var b = L.latLngBounds([shop, hm, rp]);
   if (!e.fitted) { e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 }); e.fitted = true; } else if (!e.map.getBounds().contains(L.latLng(rp))) e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 });
 }
@@ -362,7 +389,7 @@ function osmCreate(oid) {
   var el = document.createElement("div"); el.className = "osm"; el.setAttribute("data-oid", String(oid)); el.setAttribute("role", "img"); el.setAttribute("aria-label", "แผนที่ OpenStreetMap แสดงร้าน บ้านคุณ และตำแหน่งไรเดอร์");
   var map = L.map(el, { zoomControl: true, scrollWheelZoom: false, tap: false });
   osmTiles(map, el);
-  var e = { el: el, map: map, fitted: false, line: L.polyline([], { weight: 5, opacity: .35 }).addTo(map), done: L.polyline([], { weight: 6, opacity: .95 }).addTo(map),
+  var e = { el: el, map: map, fitted: false, line: L.polyline([], { weight: 5, opacity: .45, lineCap: "round" }).addTo(map), done: L.polyline([], { weight: 6, opacity: .95 }).addTo(map),
     shop: L.marker([0, 0], { icon: pinIcon("🧺", "#1a56b8"), keyboard: false }).bindTooltip("ร้านซักผ้า", { direction: "top", offset: [0, -16] }).addTo(map),
     home: L.marker([0, 0], { icon: pinIcon("🏠", "#b3261e"), keyboard: false }).bindTooltip("บ้านคุณ", { direction: "top", offset: [0, -16] }).addTo(map),
     rider: L.marker([0, 0], { icon: pinIcon("🛵", "#4285f4"), keyboard: false }).addTo(map) };
@@ -525,6 +552,7 @@ async function start() {
     setInterval(function () { api.board().then(function (b) { S.board = b; refreshBoard(); }).catch(function () {}); }, 8000);
     api.subscribe(function () { reloadOrders().catch(function () {}); });
     setInterval(function () { reloadOrders().catch(function () {}); }, 15000);
+    if (MOCK) setInterval(function () { reloadPositions().catch(function () {}); }, 3000);
   } catch (e) {
     $("app").innerHTML = '<div class="card"><b>เข้าสู่ระบบไม่สำเร็จ</b><div class="err">' + esc(String(e && e.message || e)) + '</div><div class="mut">ลองปิดแล้วเปิดใหม่จากเมนูใน LINE</div></div>';
   }
