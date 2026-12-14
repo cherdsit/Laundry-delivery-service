@@ -169,7 +169,7 @@ test("real: rider position is asked only while the rider is on the road, shown w
   await click(w, "tab", "orders"); await tick(40);
   const asked = calls.rpc.filter((r) => r[0] === "get_rider_position").map((r) => r[1].p_order_id).sort(); loose.deepEqual(asked, [20, 22, 23]);
   const card = (id) => [...w.document.querySelectorAll("#app .card")].find((c) => c.textContent.includes("ออเดอร์ #" + id));
-  assert.match(card(20).textContent, /ตำแหน่งไรเดอร์ล่าสุด 30 วินาทีที่แล้ว/); assert.ok([...card(20).querySelectorAll("a")].some((a) => a.href === "https://www.google.com/maps/search/?api=1&query=13.76,100.52"));
+  assert.match(card(20).textContent, /ตำแหน่งไรเดอร์ล่าสุด 30 วินาทีที่แล้ว/); assert.ok([...card(20).querySelectorAll("a")].some((a) => a.href === "https://www.openstreetmap.org/?mlat=13.76&mlon=100.52#map=17/13.76/100.52"));
   assert.match(card(22).textContent, /ยังไม่ได้รับตำแหน่งจากไรเดอร์/); assert.ok(!/ตำแหน่งไรเดอร์|ยังไม่ได้รับตำแหน่ง/.test(card(21).textContent));
   assert.match(card(23).textContent, /5 นาทีที่แล้ว \(อาจไม่เป็นปัจจุบัน\)/);
   const e = realApp({ orders: [ORDER({ id: 30, status: "picking_up" })], posErr: "not allowed" }); await tick(110); await click(e.w, "tab", "orders"); assert.match(text(e.w), /ยังไม่ได้รับตำแหน่งจากไรเดอร์/);
@@ -236,4 +236,32 @@ test.after(() => {   // what the app asked the database for, checked against the
   const rpc = new Map(), from = new Map(), ins = new Map();
   REAL.forEach((c) => { c.rpc.forEach((r) => rpc.set(r[0], Object.keys(r[1] ?? {}))); c.from.forEach((f) => from.set(f.table + "|" + (f.select ?? ""), [f.table, f.select ?? null])); c.inserts.forEach((i) => ins.set(i[0], Object.keys(i[1]))); });
   fs.writeFileSync("/tmp/contract.json", JSON.stringify({ rpc: [...rpc.entries()], from: [...from.values()], inserts: [...ins.entries()] }));
+});
+
+// ---- OpenStreetMap (Leaflet) ----
+const LEAFLET = (() => { for (const d of [process.env.NODE_DIR, "/tmp/jt", "."]) { try { return fs.readFileSync(`${d}/node_modules/leaflet/dist/leaflet.js`, "utf8"); } catch {} } return null; })();
+async function osmApp() {
+  const html = HTML.replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/leaflet[^>]*><\/script>/, () => `<script>${LEAFLET}</script>`);
+  assert.notEqual(html, HTML, "leaflet tag not found");
+  const dom = new JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "https://shop.test/?mock=1" }); DOMS.push(dom); await tick(80); return dom.window;
+}
+test("page loads Leaflet from a pinned CDN URL with integrity and OSM tiles/attribution", () => {
+  assert.match(HTML, /leaflet@1\.9\.4\/dist\/leaflet\.js" integrity="sha256-/); assert.match(HTML, /leaflet@1\.9\.4\/dist\/leaflet\.css" integrity="sha256-/);
+  assert.match(HTML, /tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png/); assert.match(HTML, /openstreetmap\.org\/copyright/); assert.doesNotMatch(HTML, /google\.com\/maps/);
+});
+test("osm: without Leaflet (blocked CDN) the schematic map is the fallback", async () => {
+  const w = await mockApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await addAddr(w); await click(w, "book"); await tick(80);
+  assert.equal(Q(w, ".osm"), null); assert.ok(Q(w, "svg.vis"));
+});
+test("osm: with Leaflet an OpenStreetMap map replaces the drawing; markers sit at the real shop, home and rider coordinates", { skip: !LEAFLET }, async () => {
+  const w = await osmApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await addAddr(w, "บ้านทดสอบ", "13.7383", "100.5018"); await click(w, "book"); await tick(80);
+  const box = Q(w, ".osm"); assert.ok(box); assert.equal(Q(w, "svg.vis"), null); assert.ok(box.querySelector(".leaflet-tile-pane")); assert.match(box.textContent, /OpenStreetMap/);
+  const e = w.MAPS["1000"]; assert.ok(e); assert.equal(box, e.el);
+  const ll = (m) => [m.getLatLng().lat, m.getLatLng().lng];
+  assert.deepEqual(ll(e.shop), [13.7563, 100.5018]); assert.deepEqual(ll(e.home), [13.7383, 100.5018]); assert.deepEqual(ll(e.rider), [13.7563, 100.5018]);   // calling riders: waiting at the shop
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);                      // picking_up: the mock rider is at 13.74, 100.51
+  assert.deepEqual(ll(w.MAPS["1000"].rider), [13.74, 100.51]); assert.equal(w.MAPS["1000"], e); assert.equal(Q(w, ".osm"), e.el);   // same map object kept across re-renders
+  assert.equal(e.done.getLatLngs().length, 2); assert.match(text(w), /ดูบน OpenStreetMap/);
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);   // → washing: no map, instance released
+  assert.equal(Q(w, ".osm"), null); assert.equal(w.MAPS["1000"], undefined);
 });
