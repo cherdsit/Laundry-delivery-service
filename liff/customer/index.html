@@ -38,6 +38,7 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .cover{border-radius:14px;overflow:hidden;border:1px solid var(--bd);margin-bottom:12px;background:var(--card)}.cover svg{display:block;width:100%;height:auto}.cchips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px}.cc{font-size:13px;background:var(--bg);border:1px solid var(--bd);border-radius:999px;padding:3px 10px}
 .chip2{font-size:12px;padding:2px 8px;border-radius:999px;font-weight:600;display:inline-block;background:rgba(26,115,232,.16);color:var(--pri)}.chip2.done{background:rgba(46,204,113,.2);color:var(--ok)}.chip2.cur{background:var(--pri);color:#fff}
 .osm{height:250px;border-radius:10px;border:1px solid var(--bd);margin:8px 0;isolation:isolate;background:var(--mapbg)}
+.osm.pick{height:280px;cursor:crosshair}
 .osm .leaflet-control-attribution{font-size:10px}
 .osm-note{position:absolute;left:52px;right:8px;top:8px;z-index:1000;background:rgba(255,255,255,.92);color:#444;font-size:12px;border-radius:8px;padding:5px 8px;text-align:center}
 .mk{background:none;border:0}.mk .pin{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid var(--c,#2f6fed);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
@@ -271,8 +272,8 @@ function boardHtml() {
 }
 function addrHtml() {
   var d = S.draft, list = S.addresses.map(function (a) { return '<button class="tab' + (d.address === a.id ? " on" : "") + '" data-act="addr" data-v="' + a.id + '">' + esc(a.address_text.slice(0, 40)) + '</button>'; }).join("");
-  var f = S.form;
-  return '<div class="tabs" style="margin:6px 0 0">' + list + '<button class="tab" data-act="addrform">' + (f.open ? "ปิดฟอร์ม" : "+ เพิ่มที่อยู่") + '</button></div>' + (f.open ? '<div class="card" style="margin-top:8px"><label>ที่อยู่ (บ้านเลขที่ ซอย จุดสังเกต)</label><textarea data-in="ftext" rows="2">' + esc(f.text) + '</textarea><div class="row" style="margin-top:8px"><button class="btn alt" data-act="useloc">📍 ใช้ตำแหน่งปัจจุบัน</button><span class="mut">' + (f.lat !== "" ? "พิกัด " + esc(f.lat) + ", " + esc(f.lng) : "ยังไม่ได้ระบุพิกัด") + '</span></div><details><summary class="mut" style="margin-top:6px">ใส่พิกัดเอง</summary><div class="row"><input data-in="flat" placeholder="ละติจูด" value="' + esc(f.lat) + '"><input data-in="flng" placeholder="ลองจิจูด" value="' + esc(f.lng) + '"></div></details><div style="margin-top:8px"><button class="btn" data-act="saveaddr">บันทึกที่อยู่</button></div></div>' : "");
+  var f = S.form, pickOn = !!(window.L && L.map);
+  return '<div class="tabs" style="margin:6px 0 0">' + list + '<button class="tab" data-act="addrform">' + (f.open ? "ปิดฟอร์ม" : "+ เพิ่มที่อยู่") + '</button></div>' + (f.open ? '<div class="card" style="margin-top:8px"><label>ที่อยู่ (บ้านเลขที่ ซอย จุดสังเกต)</label><textarea data-in="ftext" rows="2">' + esc(f.text) + '</textarea><div class="row" style="margin-top:8px"><button class="btn alt" data-act="useloc">📍 ใช้ตำแหน่งปัจจุบัน</button><span class="mut" id="pickcoord">' + (f.lat !== "" ? (pickOn ? "ปักหมุดแล้ว (ลากหมุดเพื่อปรับได้)" : "พิกัด " + esc(f.lat) + ", " + esc(f.lng)) : (pickOn ? "แตะบนแผนที่เพื่อปักหมุดบ้านคุณ" : "ยังไม่ได้ระบุพิกัด")) + '</span></div>' + (pickOn ? '<div class="osm pick" id="pickmap"></div>' : '<details><summary class="mut" style="margin-top:6px">ใส่พิกัดเอง</summary><div class="row"><input data-in="flat" placeholder="ละติจูด" value="' + esc(f.lat) + '"><input data-in="flng" placeholder="ลองจิจูด" value="' + esc(f.lng) + '"></div></details>') + '<div style="margin-top:8px"><button class="btn" data-act="saveaddr">บันทึกที่อยู่</button></div></div>' : "");
 }
 function bookHtml() {
   var d = S.draft, r1 = !!d.svc, r2 = r1 && !!d.size, r3 = r2 && !!d.tier, fee = S.settings.delivery_fee_satang || 4000, lock = '<div class="mut" style="margin:4px 0 0 30px">ทำขั้นตอนก่อนหน้าให้เสร็จก่อน</div>', h = '<div class="card">';
@@ -351,17 +352,47 @@ function osmUpdate(e, o) {
   var b = L.latLngBounds([shop, hm, rp]);
   if (!e.fitted) { e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 }); e.fitted = true; } else if (!e.map.getBounds().contains(L.latLng(rp))) e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 });
 }
+function osmTiles(map, el) {
+  var tl = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map), bad = 0;
+  tl.on("tileerror", function () { if (++bad === 3 && !el.querySelector(".osm-note")) { var n = document.createElement("div"); n.className = "osm-note"; n.textContent = "โหลดภาพถนนไม่ได้ในขณะนี้ หมุดและตำแหน่งยังใช้งานได้ตามพิกัด"; el.appendChild(n); } });
+  tl.on("tileload", function () { var n = el.querySelector(".osm-note"); if (n) n.remove(); });
+  return tl;
+}
 function osmCreate(oid) {
   var el = document.createElement("div"); el.className = "osm"; el.setAttribute("data-oid", String(oid)); el.setAttribute("role", "img"); el.setAttribute("aria-label", "แผนที่ OpenStreetMap แสดงร้าน บ้านคุณ และตำแหน่งไรเดอร์");
   var map = L.map(el, { zoomControl: true, scrollWheelZoom: false, tap: false });
-  var tl = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map), bad = 0;
-  tl.on("tileerror", function () { if (++bad === 3 && !el.querySelector(".osm-note")) { var n = document.createElement("div"); n.className = "osm-note"; n.textContent = "โหลดภาพแผนที่ไม่ได้ในขณะนี้ ยังเห็นตำแหน่งร้าน บ้าน และไรเดอร์ตามพิกัด"; el.appendChild(n); } });
-  tl.on("tileload", function () { var n = el.querySelector(".osm-note"); if (n) n.remove(); });
+  osmTiles(map, el);
   var e = { el: el, map: map, fitted: false, line: L.polyline([], { weight: 5, opacity: .35 }).addTo(map), done: L.polyline([], { weight: 6, opacity: .95 }).addTo(map),
     shop: L.marker([0, 0], { icon: pinIcon("🧺", "#1a56b8"), keyboard: false }).bindTooltip("ร้านซักผ้า", { direction: "top", offset: [0, -16] }).addTo(map),
     home: L.marker([0, 0], { icon: pinIcon("🏠", "#b3261e"), keyboard: false }).bindTooltip("บ้านคุณ", { direction: "top", offset: [0, -16] }).addTo(map),
     rider: L.marker([0, 0], { icon: pinIcon("🛵", "#4285f4"), keyboard: false }).addTo(map) };
   return e;
+}
+var PICK = null;
+function pickSet(ll) {
+  S.form.lat = ll.lat.toFixed(6); S.form.lng = ll.lng.toFixed(6); PICK.last = S.form.lat + "," + S.form.lng;
+  if (!PICK.marker) {
+    PICK.marker = L.marker(ll, { icon: pinIcon("📍", "#b3261e"), draggable: true, keyboard: false }).addTo(PICK.map);
+    PICK.marker.on("dragend", function () { pickSet(PICK.marker.getLatLng()); });
+  } else PICK.marker.setLatLng(ll);
+  var c = document.getElementById("pickcoord"); if (c) c.textContent = "ปักหมุดแล้ว (ลากหมุดเพื่อปรับได้)";
+}
+function syncPick() {
+  var ph = document.getElementById("pickmap");
+  if (!ph || !window.L || !L.map) { if (PICK) { PICK.map.remove(); PICK = null; } return; }
+  var f = S.form, has = f.lat !== "" && f.lng !== "" && isFinite(Number(f.lat)) && isFinite(Number(f.lng)), sh = S.settings;
+  if (!PICK) {
+    var el = document.createElement("div"); el.className = "osm pick"; el.id = "pickmap"; el.setAttribute("aria-label", "แผนที่ปักหมุดที่อยู่รับ-ส่งผ้า แตะบนแผนที่เพื่อปักหมุด");
+    var map = L.map(el, { scrollWheelZoom: false, tap: false }), c = has ? [Number(f.lat), Number(f.lng)] : (isFinite(sh.lat) && sh.lat != null ? [Number(sh.lat), Number(sh.lng)] : [13.7563, 100.5018]);
+    map.setView(c, has ? 17 : 15); osmTiles(map, el);
+    PICK = { el: el, map: map, marker: null, last: "" };
+    map.on("click", function (ev) { pickSet(ev.latlng); });
+  }
+  if (PICK.el !== ph) ph.replaceWith(PICK.el);
+  var cur = has ? f.lat + "," + f.lng : "";
+  if (has && cur !== PICK.last) { var ll = L.latLng(Number(f.lat), Number(f.lng)); pickSet(ll); PICK.map.setView(ll, Math.max(PICK.map.getZoom(), 17)); }
+  else if (!has && PICK.marker) { PICK.marker.remove(); PICK.marker = null; PICK.last = ""; }
+  PICK.map.invalidateSize();
 }
 function syncMaps() {
   if (!window.L || !L.map) return;
@@ -397,7 +428,7 @@ function payDialog() {
   var link = /^https:\/\//.test(p.hosted || "") ? '<div><a href="' + esc(p.hosted) + '" target="_blank" rel="noopener">เปิดหน้าชำระเงิน</a></div>' : "";
   return '<div class="card"><b>ชำระเงิน ออเดอร์ #' + p.id + ' · ' + money(p.amount) + '</b><div class="mut">สแกน QR ด้วยแอปธนาคาร (ถ้าสแกนจากเครื่องเดียวกัน ให้บันทึกรูป QR แล้วเลือกรูปจากแอปธนาคาร) เมื่อชำระแล้วสถานะจะเปลี่ยนเป็นเสร็จสิ้นเอง</div>' + img + link + '<div style="margin-top:8px"><button class="btn alt" data-act="closepay">ปิด</button></div></div>';
 }
-function render() { renderHtml(); try { syncMaps(); } catch (e) { if (window.console) console.error("map", e); } }
+function render() { renderHtml(); try { syncMaps(); syncPick(); } catch (e) { if (window.console) console.error("map", e); } }
 function renderHtml() { $("app").innerHTML = hero() + tabs() + (S.role !== "customer" ? '<div class="warn">บัญชีนี้เป็นบทบาท ' + esc(S.role) + ' ไม่ใช่ลูกค้า การจองจะไม่สำเร็จ</div>' : "") + (S.tab === "book" ? bookHtml() : payDialog() + ordersHtml()); }
 function refreshBoard() { var b = $("board"); if (b) b.innerHTML = boardHtml(); var fc = $("freecnt"); if (fc) fc.textContent = freeCount(); }
 
@@ -436,7 +467,7 @@ function act(a, v) {
   }
   if (a === "saveaddr") {
     var f = S.form, lat = Number(f.lat), lng = Number(f.lng);
-    if (!f.text.trim() || f.lat === "" || f.lng === "" || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { S.msg = "กรอกที่อยู่และพิกัดให้ครบและถูกต้อง"; return render(); }
+    if (!f.text.trim() || f.lat === "" || f.lng === "" || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { S.msg = window.L && L.map ? "กรอกที่อยู่และปักหมุดบนแผนที่ให้ครบ" : "กรอกที่อยู่และพิกัดให้ครบและถูกต้อง"; return render(); }
     return load(function () { return api.addAddress({ text: f.text.trim(), lat: lat, lng: lng }).then(function (r) { S.addresses.unshift(r); d.address = r.id; S.form = { open: false, text: "", lat: "", lng: "" }; S.msg = ""; render(); }); });
   }
   if (a === "book") {

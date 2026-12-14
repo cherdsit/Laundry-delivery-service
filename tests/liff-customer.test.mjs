@@ -254,7 +254,7 @@ test("osm: without Leaflet (blocked CDN) the schematic map is the fallback", asy
   assert.equal(Q(w, ".osm"), null); assert.ok(Q(w, "svg.vis"));
 });
 test("osm: with Leaflet an OpenStreetMap map replaces the drawing; markers sit at the real shop, home and rider coordinates", { skip: !LEAFLET }, async () => {
-  const w = await osmApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await addAddr(w, "บ้านทดสอบ", "13.7383", "100.5018"); await click(w, "book"); await tick(80);
+  const w = await osmApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await click(w, "addrform"); await type(w, "ftext", "บ้านทดสอบ"); w.PICK.map.fire("click", { latlng: w.L.latLng(13.7383, 100.5018) }); await click(w, "saveaddr"); await click(w, "book"); await tick(80);
   const box = Q(w, ".osm"); assert.ok(box); assert.equal(Q(w, "svg.vis"), null); assert.ok(box.querySelector(".leaflet-tile-pane")); assert.match(box.textContent, /OpenStreetMap/);
   const e = w.MAPS["1000"]; assert.ok(e); assert.equal(box, e.el);
   const ll = (m) => [m.getLatLng().lat, m.getLatLng().lng];
@@ -264,4 +264,17 @@ test("osm: with Leaflet an OpenStreetMap map replaces the drawing; markers sit a
   assert.equal(e.done.getLatLngs().length, 2); assert.match(text(w), /ดูบน OpenStreetMap/);
   await click(w, "adv", 1000); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);   // → washing: no map, instance released
   assert.equal(Q(w, ".osm"), null); assert.equal(w.MAPS["1000"], undefined);
+});
+test("osm: the address is set by dropping a pin on the map (no latitude/longitude typing); the pin can be moved; saved coordinates are the pin's", { skip: !LEAFLET }, async () => {
+  const w = await osmApp(); await pick(w, "dry", 17, 1); await click(w, "machine", 3); await click(w, "addrform");
+  assert.ok(Q(w, "#pickmap")); assert.equal(Q(w, '[data-in="flat"]'), null); assert.equal(Q(w, '[data-in="flng"]'), null); assert.match(text(w), /แตะบนแผนที่เพื่อปักหมุด/);
+  await type(w, "ftext", "บ้านปักหมุด"); await click(w, "saveaddr"); assert.match(text(w), /ปักหมุดบนแผนที่/);   // no pin yet → refused
+  const pin = (lat, lng) => { w.PICK.map.fire("click", { latlng: w.L.latLng(lat, lng) }); };
+  const box = Q(w, "#pickmap"); pin(13.7383, 100.5018); assert.equal(w.S.form.lat, "13.738300"); assert.equal(w.S.form.lng, "100.501800"); assert.match(text(w), /ปักหมุดแล้ว/);
+  pin(13.74, 100.51); assert.equal(w.S.form.lat, "13.740000");                                   // tapping elsewhere moves the single pin
+  w.PICK.marker.setLatLng(w.L.latLng(13.745, 100.52)); w.PICK.marker.fire("dragend"); assert.equal(w.S.form.lat, "13.745000"); assert.equal(w.S.form.lng, "100.520000");
+  w.render(); await tick(20); assert.equal(Q(w, "#pickmap"), box); assert.equal(w.document.querySelectorAll("#pickmap").length, 1);   // same map survives a re-render
+  assert.equal(Q(w, '[data-in="ftext"]').value, "บ้านปักหมุด");
+  await click(w, "saveaddr"); await tick(40);
+  assert.deepEqual([w.S.addresses[0].lat, w.S.addresses[0].lng], [13.745, 100.52]); assert.equal(Q(w, "#pickmap"), null); assert.equal(w.PICK, null);   // form closed → picker released
 });
