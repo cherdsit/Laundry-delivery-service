@@ -295,3 +295,36 @@ test("osm motion: the demo rider travels the route, glides between fixes, faces 
   await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);   // loading, washing → no map
   assert.equal(Q(w, ".mk"), null); w.Date.now = real;
 });
+
+// ---- road-following route (OSRM) ----
+const ROAD = { routes: [{ geometry: { coordinates: [[100.5018, 13.7563], [100.5018, 13.7500], [100.5120, 13.7500], [100.5120, 13.7383], [100.5018, 13.7383]] } }] };   // [lng,lat]: south, east, south, west — a detour, not the straight line
+async function roadApp(fetchImpl) {
+  const w = await osmApp(); if (fetchImpl) w.fetch = fetchImpl;
+  await pick(w, "dry", 17, 1); await click(w, "machine", 3); await click(w, "addrform"); await type(w, "ftext", "บ้าน"); w.PICK.map.fire("click", { latlng: w.L.latLng(13.7383, 100.5018) }); await click(w, "saveaddr"); await click(w, "book"); await tick(80);
+  return w;
+}
+test("road route: the route line follows the streets returned by OSRM and the rider stays on it", { skip: !LEAFLET }, async () => {
+  const urls = []; const w = await roadApp(async (u) => { urls.push(String(u)); return { ok: true, json: async () => ROAD }; });
+  await tick(60); const e = w.MAPS["1000"];
+  assert.equal(urls.length, 1); assert.match(urls[0], /router\.project-osrm\.org\/route\/v1\/driving\/100\.5018,13\.7563;100\.5018,13\.7383\?overview=full&geometries=geojson/);
+  assert.equal(e.line.getLatLngs().length, 5); assert.ok(e.route.real);
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);
+  const real = w.Date.now; w.Date.now = () => real() + 20000; await w.reloadPositions(); await tick(1700);     // halfway along the road
+  const p = e.rider.getLatLng(), off = w.snapTo(e.route, [p.lat, p.lng]).off; assert.ok(off < 3, `rider is on the road (off by ${off} m)`);
+  assert.ok(Math.abs(p.lng - 100.5018) > 0.002 || Math.abs(p.lat - 13.7563) > 0.002, "left the shop");
+  assert.equal(e.done.getLatLngs().length, w.pointAt(e.route, e.d).i + 2, "trail is the road travelled so far, bends included"); await tick(15500); assert.ok(e.done.getLatLngs().length >= 4, "by the end of the glide the trail has turned the corners"); w.Date.now = real;
+  assert.equal(urls.length, 1, "route fetched once per order, not on every update");
+});
+test("road route: when routing fails the straight line is the fallback and nothing breaks", { skip: !LEAFLET }, async () => {
+  const w = await roadApp(async () => { throw new Error("offline"); }); await tick(60); const e = w.MAPS["1000"];
+  assert.equal(e.line.getLatLngs().length, 2); assert.ok(!e.route.real); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60); assert.ok(Q(w, ".mk .pin.go"));
+  const w2 = await roadApp(async () => ({ ok: false, status: 503, json: async () => ({}) })); await tick(40); assert.equal(w2.MAPS["1000"].line.getLatLngs().length, 2);
+});
+test("road route: a GPS fix beside the road is snapped onto it; carrying laundry back runs the same road in reverse", { skip: !LEAFLET }, async () => {
+  const w = await roadApp(async () => ({ ok: true, json: async () => ROAD })); await tick(60); const e = w.MAPS["1000"];
+  const r = e.route, mid = w.pointAt(r, r.tot / 2).ll, near = [mid[0] + 0.00004, mid[1] + 0.00004];   // ~5 m off the road
+  const s = w.snapTo(r, near); assert.ok(s.off < 8); const back = w.pointAt(r, s.d).ll; assert.ok(Math.abs(back[0] - mid[0]) < 0.0001 && Math.abs(back[1] - mid[1]) < 0.0001);
+  await click(w, "adv", 1000); await click(w, "adv", 1000); await click(w, "adv", 1000); await tick(60);     // picked_up
+  assert.ok(e.line.getElement().classList.contains("rev")); assert.equal(e.mode, "back");
+  const q = e.rider.getLatLng(); assert.ok(w.snapTo(r, [q.lat, q.lng]).off < 3);
+});

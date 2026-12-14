@@ -146,12 +146,13 @@ function mockApi() {
     me: function () { return Promise.resolve({ role: "customer", display_name: "ลูกค้าทดลอง" }); },
     subscribe: function () { return function () {}; },
     riderPos: function (id) {   // demo: the rider travels shop → home (or home → shop when carrying the laundry back) in about 40 s
-      var o = O.filter(function (x) { return x.id === id; })[0], h = o && A.filter(function (x) { return x.id === o.address_id; })[0], sh = { lat: 13.7563, lng: 100.5018 };
+      var o = O.filter(function (x) { return x.id === id; })[0], h = o && A.filter(function (x) { return x.id === o.address_id; })[0], sh = S.settings && S.settings.lat != null ? { lat: Number(S.settings.lat), lng: Number(S.settings.lng) } : { lat: 13.7563, lng: 100.5018 };
       if (!o || !h) return Promise.resolve({ lat: 13.74, lng: 100.51, age_sec: 8 });
       var k = id + o.status, f = 0; TT[k] = TT[k] || Date.now();
       if (o.status === "picking_up" || o.status === "out_for_delivery") f = Math.min(1, (Date.now() - TT[k]) / 40000);
       else if (o.status === "picked_up") f = 1 - Math.min(1, (Date.now() - TT[k]) / 40000);
-      return Promise.resolve({ lat: sh.lat + (Number(h.lat) - sh.lat) * f, lng: sh.lng + (Number(h.lng) - sh.lng) * f, age_sec: 2 });
+      var r = routeFor([sh.lat, sh.lng], [Number(h.lat), Number(h.lng)]), q = pointAt(r, f * r.tot).ll;
+      return Promise.resolve({ lat: q[0], lng: q[1], age_sec: 2 });
     },
     pay: function (id) { return Promise.resolve({ amount: 0, demo: true }); },
     advance: function (id) { var o = O.filter(function (x) { return x.id === id; })[0], i = FLOW.indexOf(o.status); if (i < 0 || i >= FLOW.length - 1) return; o.status = FLOW[i + 1]; H[id].push({ status: o.status, created_at: new Date().toISOString() }); if (o.status === "ready") B.forEach(function (b) { if (b.order === id) { b.status = "done"; b.to = Date.now(); } }); }
@@ -350,15 +351,60 @@ function mapHtml(o) {
 // ----- OpenStreetMap (Leaflet): one map per order, kept alive across re-renders so tiles do not reload -----
 var MAPS = {};
 function pinIcon(emoji, color, pulse, go, flip) { return L.divIcon({ className: "mk", html: '<div class="pin' + (pulse ? " pulse" : "") + (go ? " go" : "") + '" style="--c:' + color + '"><span class="rid' + (flip ? " flip" : "") + '">' + emoji + '</span></div>', iconSize: [34, 34], iconAnchor: [17, 17] }); }
-// the rider glides from the last drawn spot to the newest fix instead of jumping; the dashed route flows in the direction of travel
+// ----- road route: OSRM (OpenStreetMap routing) gives the street geometry shop → home; a straight line is the fallback -----
+var ROUTE_URL = "https://router.project-osrm.org/route/v1/driving/", ROUTES = {};
+function mkRoute(pts, real) {
+  var cum = [0], k = Math.cos(pts[0][0] * Math.PI / 180), i;
+  for (i = 1; i < pts.length; i++) { var dy = (pts[i][0] - pts[i - 1][0]) * 111320, dx = (pts[i][1] - pts[i - 1][1]) * 111320 * k; cum.push(cum[i - 1] + Math.sqrt(dx * dx + dy * dy)); }
+  return { pts: pts, cum: cum, tot: cum[cum.length - 1], k: k, real: !!real };
+}
+function routeFor(a, b) {
+  var key = a.join(",") + ">" + b.join(","), ent = ROUTES[key]; if (ent) return ent.route;
+  ent = ROUTES[key] = { route: mkRoute([a, b], false) };
+  if (typeof fetch === "function") {
+    try {
+      fetch(ROUTE_URL + a[1] + "," + a[0] + ";" + b[1] + "," + b[0] + "?overview=full&geometries=geojson").then(function (r) { if (!r.ok) throw new Error("route " + r.status); return r.json(); }).then(function (j) {
+        var c = j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates;
+        if (!c || c.length < 2) throw new Error("no route");
+        ent.route = mkRoute(c.map(function (q) { return [q[1], q[0]]; }), true);
+        try { syncMaps(); } catch (e) {}
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  return ent.route;
+}
+// nearest point of the route to p: distance along the route (m) and how far p is off it (m)
+function snapTo(r, p) {
+  var best = { d: 0, off: Infinity }, i;
+  for (i = 0; i < r.pts.length - 1; i++) {
+    var a = r.pts[i], b = r.pts[i + 1], bx = (b[1] - a[1]) * 111320 * r.k, by = (b[0] - a[0]) * 111320, px = (p[1] - a[1]) * 111320 * r.k, py = (p[0] - a[0]) * 111320, L = bx * bx + by * by,
+      t = L ? Math.max(0, Math.min(1, (px * bx + py * by) / L)) : 0, dx = px - bx * t, dy = py - by * t, off = Math.sqrt(dx * dx + dy * dy);
+    if (off < best.off) best = { off: off, d: r.cum[i] + Math.sqrt(L) * t };
+  }
+  return best;
+}
+// the spot d metres along the route, the segment it is on, and which way (east > 0) the road runs there
+function pointAt(r, d) {
+  var n = r.pts.length, i = 0; d = Math.max(0, Math.min(r.tot, d));
+  while (i < n - 2 && r.cum[i + 1] < d) i++;
+  var a = r.pts[i], b = r.pts[i + 1], len = r.cum[i + 1] - r.cum[i], t = len ? (d - r.cum[i]) / len : 0;
+  return { ll: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], i: i, dx: b[1] - a[1] };
+}
+// the rider glides along the road from the last drawn spot to the newest fix instead of jumping; the dashed route flows in the direction of travel
 function glide(e, to, dur) {
-  var from = e.rider.getLatLng(), done = function (ll) { return e.mode === "back" ? [e.hm, ll] : [e.shopLL, ll]; };
+  var r = e.route, d1 = snapTo(r, to).d, back = e.mode === "back", show = e.mode !== "call" && e.mode !== "wait";
+  var draw = function (d) {
+    var s = pointAt(r, d); e.d = d; e.rider.setLatLng(s.ll);
+    if (show) e.done.setLatLngs(back ? [s.ll].concat(r.pts.slice(s.i + 1)) : r.pts.slice(0, s.i + 1).concat([s.ll]));
+    if (s.dx !== 0) { var f = back ? s.dx < 0 : s.dx > 0; if (f !== e.flip) { e.flip = f; var el = e.rider.getElement && e.rider.getElement(), rd = el && el.querySelector(".rid"); if (rd) rd.classList.toggle("flip", f); } }
+  };
   if (e.raf) cancelAnimationFrame(e.raf); e.raf = 0; e.to = to;
-  if (!e.placed || !(dur > 0) || (from.lat === to[0] && from.lng === to[1])) { e.rider.setLatLng(to); if (e.mode !== "call" && e.mode !== "wait") e.done.setLatLngs(done(to)); e.placed = true; return; }
+  var d0 = e.placed && isFinite(e.d) ? e.d : d1;
+  if (!e.placed || !(dur > 0) || d0 === d1) { draw(d1); e.placed = true; return; }
   var t0 = null;
   (function step(now) {
-    if (t0 === null) t0 = now; var k = Math.min(1, (now - t0) / dur), la = from.lat + (to[0] - from.lat) * k, ln = from.lng + (to[1] - from.lng) * k;
-    e.rider.setLatLng([la, ln]); e.done.setLatLngs(done([la, ln]));
+    if (t0 === null) t0 = now; var k = Math.min(1, (now - t0) / dur);
+    draw(d0 + (d1 - d0) * k);
     if (k < 1) e.raf = requestAnimationFrame(step); else e.raf = 0;
   })(typeof performance !== "undefined" ? performance.now() : 0);
 }
@@ -366,17 +412,17 @@ function osmUpdate(e, o) {
   var m = mapSpec(o), sh = S.settings, home = homeOf(o), p = S.pos[o.id], ok = p && isFinite(p.lat) && isFinite(p.lng), now = Date.now();
   var col = m.mode === "back" ? "#fb8c00" : m.mode === "deliver" ? "#34a853" : "#4285f4", shop = [Number(sh.lat), Number(sh.lng)], hm = [home.lat, home.lng];
   var rp = ok ? [p.lat, p.lng] : (m.mode === "back" || m.done) ? hm : shop, moving = !m.done && (m.mode === "pick" || m.mode === "back" || m.mode === "deliver");
-  e.shop.setLatLng(shop); e.home.setLatLng(hm); e.shopLL = shop; e.hm = hm; e.mode = m.mode;
-  e.line.setLatLngs([shop, hm]).setStyle({ color: col }); e.done.setStyle({ color: col });
+  e.shop.setLatLng(shop); e.home.setLatLng(hm); e.mode = m.mode;
+  var route = routeFor(shop, hm);
+  if (e.route !== route) { var was = e.route; e.route = route; e.line.setLatLngs(route.pts); if (was && e.placed) { var cur0 = e.rider.getLatLng(); e.d = snapTo(route, [cur0.lat, cur0.lng]).d; } }   // a road route arrived: re-snap the rider onto it
+  e.line.setStyle({ color: col }); e.done.setStyle({ color: col });
   if (m.mode === "call" || m.mode === "wait") e.done.setLatLngs([]);
   var el = e.line.getElement && e.line.getElement(); if (el && el.classList) { el.classList.toggle("flow", moving); el.classList.toggle("rev", m.mode === "back"); }
-  // heading: the scooter faces left, so flip it when the next fix is to the east
-  var cur = e.rider.getLatLng(), dx = rp[1] - cur.lng; if (Math.abs(dx) > 1e-6 && e.placed) e.flip = dx > 0;
-  var key = [m.mode, !!m.done, col, !!e.flip, moving].join("|");
+  var key = [m.mode, !!m.done, col, moving].join("|");
   if (key !== e.iconKey) { e.iconKey = key; e.rider.setIcon(pinIcon(m.mode === "call" ? "📲" : m.done ? "✅" : "🛵", col, m.mode === "call", moving, !!e.flip)); }
   e.rider.setZIndexOffset(1000);
   glide(e, rp, e.lastFix ? Math.max(800, Math.min(15000, now - e.lastFix)) : 0); if (ok) e.lastFix = now;
-  var b = L.latLngBounds([shop, hm, rp]);
+  var b = L.latLngBounds(route.pts.concat([rp]));
   if (!e.fitted) { e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 }); e.fitted = true; } else if (!e.map.getBounds().contains(L.latLng(rp))) e.map.fitBounds(b, { padding: [36, 36], maxZoom: 17 });
 }
 function osmTiles(map, el) {
